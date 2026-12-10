@@ -1,0 +1,125 @@
+# Studio release builds
+
+The `Studio Release Builds` workflow (`.github/workflows/release-builds.yml`) builds OpenRV from
+upstream's stable `RB-4.1.X-VFX2025` line and produces three packages:
+
+| Package | Runner | Runs on |
+|---|---|---|
+| `OpenRV-<version>-windows-x86_64.zip` | `windows-2022` | Windows 10+ |
+| `OpenRV-<version>-macos-arm64.dmg` | `macos-15` | macOS 11+ (Apple Silicon) |
+| `OpenRV-<version>-macos-x86_64.dmg` | `macos-15-intel` | macOS 11+ (Intel) |
+
+Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
+
+## Branches
+
+- `studio/4.1` is the fork's **default branch**. It is upstream `RB-4.1.X-VFX2025` plus new files
+  only: the workflow, `.github/release/*`, and the design docs. It must never contain edits to
+  upstream files.
+- `origin` is upstream ASWF. Never push there. The fork is the `fork` remote.
+
+## Cutting a release
+
+1. On `studio/4.1`, start a manual run (Actions › Studio Release Builds › Run workflow). It
+   builds all three packages as workflow artifacts and publishes nothing. It also warms the
+   dependency cache that the tag build will reuse.
+2. When it's green, tag and push:
+
+   ```sh
+   git tag studio-v<X.Y.Z>-<n>      # e.g. studio-v4.1.0-1; X.Y.Z must match CMakeLists.txt
+   git push fork studio-v<X.Y.Z>-<n>
+   ```
+
+   `<n>` counts studio rebuilds of the same upstream version. A tag whose version doesn't
+   match the tagged `CMakeLists.txt` fails in the first job, within minutes.
+3. The tag run publishes a GitHub Release with the three packages, `SHA256SUMS.txt` and
+   generated notes. Re-running it replaces the assets.
+
+## Syncing with upstream
+
+```sh
+git fetch origin
+git checkout studio/4.1
+git rebase origin/RB-4.1.X-VFX2025
+git push --force-with-lease fork studio/4.1
+```
+
+Then do a manual run before tagging. A build-time patch that no longer applies fails the build
+and names the patch.
+
+## Cache invalidation rule
+
+The macOS dependency cache key covers only the architecture, the VFX platform and the
+`cmake/defaults/CYCOMMON.cmake` hash. A cache hit skips the whole dependency build, and an
+existing key is never overwritten. **Delete the macOS dependency caches** whenever any of these
+change:
+
+- a build-time patch (`.github/release/patches/`);
+- `.github/release/build-bigsur-deps.sh`;
+- `MACOS_MIN_VERSION` or `BIGSUR_FLOOR` in the workflow;
+- upstream `cmake/dependencies/*`, after a rebase.
+
+```sh
+gh cache list -R <owner>/<fork> --key macos-
+gh cache delete <key> -R <owner>/<fork>    # each macos-<arch>-CY2025-<hash>-dependencies key
+```
+
+Alternatively, use the web UI: Actions › Caches. A run with `skip_deps_cache: true` does **not**
+fix a stale cache, because it doesn't save one.
+
+## Adding a build-time patch
+
+Upstream files are never edited in git. A change to upstream code ships as a patch applied at
+build time:
+
+1. Make the change in a scratch checkout of `studio/4.1`.
+2. Run `git diff > .github/release/patches/NNNN-short-reason.patch`. Patches apply in name order.
+3. Start the patch file with a comment saying why it exists and which stage needed it. `git apply`
+   ignores text before the first `diff --git` line.
+4. Revert the scratch change, commit only the patch, and delete the macOS dependency caches (see
+   the rule above).
+
+## Moving to a new upstream release line
+
+When upstream opens a new release line (e.g. `RB-4.2.X-…`):
+
+1. Create `studio/4.2` from it.
+2. Copy over `.github/workflows/release-builds.yml`, `.github/release/` and `docs/superpowers/`.
+3. Update `UPSTREAM_BRANCH`, the build inputs (check that line's `ci-macos.yml` and
+   `ci-windows.yml`) and this README.
+4. Make `studio/4.2` the default branch.
+
+A line on the CY2026 platform or later (Qt 6.8+) can't support Big Sur.
+
+## Installing (for artists)
+
+**macOS:** open the `.dmg` and drag RV to Applications. The app is ad-hoc signed, so the first
+launch needs right-click › Open (then Open again). Alternatively run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/RV.app
+```
+
+**Windows:** unzip anywhere and run `bin\rv.exe`. If SmartScreen warns, click More info › Run
+anyway.
+
+## Known limits
+
+- Big Sur (macOS 11) is below upstream OpenRV's supported floor (macOS 13). It works only
+  because of this workflow's macOS 11 deployment target and verify gate, plus testing on real
+  hardware.
+- `macos-15-intel` is GitHub's last Intel runner, supported until about August 2027. After that,
+  the Intel package needs a self-hosted Intel Mac.
+- Qt 6.5 LTS support ended on 2026-03-30, so it gets no more upstream security fixes.
+- Tkinter imports inside RV's Python, but can't open windows (the Tcl/Tk script libraries aren't
+  shipped).
+- Build durations (cold cache): to be recorded after the first stage-1 run.
+
+## Local development
+
+```sh
+python -m venv .venv && .venv/bin/pip install -r .github/release/requirements-test.txt
+.venv/bin/python -m pytest .github/release/tests -q
+.venv/bin/actionlint .github/workflows/release-builds.yml
+.venv/bin/shellcheck .github/release/*.sh
+```

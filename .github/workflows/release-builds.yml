@@ -1,0 +1,254 @@
+# Studio release builds: Windows x86_64 zip + macOS arm64/x86_64 dmgs (macOS 11+).
+# Spec: docs/superpowers/specs/2026-12-10-release-builds-design.md
+# Operator guide: .github/release/README.md
+name: Studio Release Builds
+
+on:
+  push:
+    tags:
+      - "studio-v*"
+  workflow_dispatch:
+    inputs:
+      skip_deps_cache:
+        description: "Skip the dependency cache (cold build)"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-builds-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Stage 1: 'false' (pipeline only, verify gate report-only). Stage 2: 'true' (macOS 11 floor enforced).
+  BIGSUR_FLOOR: 'false'
+  MACOS_MIN_VERSION: '11.0'
+  UPSTREAM_BRANCH: RB-4.1.X-VFX2025
+
+jobs:
+  prepare:
+    name: Prepare (tests, lint, version)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      upstream_version: ${{ steps.meta.outputs.upstream_version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # 5.2.0
+        with:
+          python-version: "3.11"
+
+      - name: Install release tooling
+        run: python -m pip install -r .github/release/requirements-test.txt
+
+      - name: Test release scripts
+        run: python -m pytest .github/release/tests -q
+
+      - name: Lint workflow and shell scripts
+        run: |
+          actionlint .github/workflows/release-builds.yml
+          shellcheck .github/release/*.sh
+
+      - name: Compute version
+        id: meta
+        run: >-
+          python .github/release/release_meta.py version
+          --ref-type "$GITHUB_REF_TYPE" --ref-name "$GITHUB_REF_NAME"
+          --sha "$GITHUB_SHA" --cmakelists CMakeLists.txt
+
+  windows:
+    name: Windows x86_64
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 360
+    env:
+      SCCACHE_GHA_ENABLED: false
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          submodules: recursive
+
+      - name: Apply build-time patches
+        shell: bash
+        run: python .github/release/apply_patches.py .github/release/patches
+
+      - name: Build OpenRV
+        uses: ./.github/actions/build-windows
+        with:
+          build-type: Release
+          qt-version: "6.5.3"
+          python-version: "3.11"
+          cmake-version: "3.31.6"
+          vfx-platform: CY2025
+          msvc-component: "14.40.17.10.x86.x64"
+          msvc-compiler: "14.40.33807"
+
+      - name: Package zip
+        shell: pwsh
+        run: python .github/release/package_windows.py --install-dir _install --version "$env:VERSION" --out dist --crt-root "$env:VCToolsRedistDir"
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          submodules: recursive
+
+      - name: Apply build-time patches
+        run: python3 .github/release/apply_patches.py .github/release/patches
+
+      - name: Enable the macOS ${{ env.MACOS_MIN_VERSION }} floor
+        if: env.BIGSUR_FLOOR == 'true'
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=$MACOS_MIN_VERSION" >> "$GITHUB_ENV"
+          echo "BIGSUR_DEPS_PREFIX=$RUNNER_TEMP/bigsur-deps" >> "$GITHUB_ENV"
+
+      - name: Cache Big Sur Python deps
+        if: env.BIGSUR_FLOOR == 'true'
+        id: depscache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bigsur-deps
+          key: bigsur-deps-${{ matrix.arch }}-${{ hashFiles('.github/release/build-bigsur-deps.sh') }}
+
+      - name: Build Big Sur Python deps
+        if: env.BIGSUR_FLOOR == 'true' && steps.depscache.outputs.cache-hit != 'true'
+        run: bash .github/release/build-bigsur-deps.sh "$BIGSUR_DEPS_PREFIX"
+
+      - name: Put the brew shim on PATH
+        if: env.BIGSUR_FLOOR == 'true'
+        run: echo "$GITHUB_WORKSPACE/.github/release/shim" >> "$GITHUB_PATH"
+
+      - name: Build OpenRV
+        id: build
+        continue-on-error: true
+        uses: ./.github/actions/build-macos
+        with:
+          arch-type: ${{ matrix.arch }}
+          build-type: Release
+          qt-version: "6.5.3"
+          qt-version-short: "6.5"
+          python-version: "3.11"
+          cmake-version: "3.31.6"
+          vfx-platform: CY2025
+          skip_deps_cache: ${{ inputs.skip_deps_cache || 'false' }}
+
+      - name: Verify app bundle
+        id: verify
+        if: always()
+        continue-on-error: true
+        run: |
+          args=(--app _install/RV.app --fallback-app _build/stage/app/RV.app --arch "$ARCH"
+                --max-minos "$MACOS_MIN_VERSION" --workspace "$GITHUB_WORKSPACE" --report verify-report.txt)
+          if [[ "$BIGSUR_FLOOR" != "true" ]]; then
+            args+=(--report-only)
+          fi
+          python3 .github/release/verify_macos.py "${args[@]}"
+
+      - name: Package dmg
+        if: steps.build.outcome == 'success'
+        run: bash .github/release/package-macos.sh _install/RV.app "$VERSION" "$ARCH" dist
+
+      - name: Upload package
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-macos-${{ matrix.arch }}
+          path: verify-report.txt
+          if-no-files-found: warn
+
+      - name: Fail on build or gate failure
+        if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          if [[ "$BUILD_OUTCOME" != "success" ]]; then
+            echo "::error::OpenRV build failed ($BUILD_OUTCOME)"
+            exit 1
+          fi
+          if [[ "$BIGSUR_FLOOR" == "true" && "$VERIFY_OUTCOME" != "success" ]]; then
+            echo "::error::macOS $MACOS_MIN_VERSION verify gate failed; see the verify-macos-$ARCH artifact"
+            exit 1
+          fi
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/studio-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      UPSTREAM_VERSION: ${{ needs.prepare.outputs.upstream_version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Release notes
+        run: >-
+          python3 .github/release/release_meta.py notes
+          --version "$VERSION" --upstream-version "$UPSTREAM_VERSION"
+          --upstream-branch "$UPSTREAM_BRANCH" --sha "$GITHUB_SHA"
+          --patch-dir .github/release/patches --out notes.md
+
+      - name: Create or update the release
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: OpenRV ${{ needs.prepare.outputs.version }}
+          body_path: notes.md
+          files: dist/*
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false

@@ -1,0 +1,88 @@
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
+WF = yaml.safe_load((ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8"))
+ON = WF.get("on", WF.get(True))
+
+
+def _steps(job):
+    return WF["jobs"][job]["steps"]
+
+
+def test_triggers():
+    assert ON["push"] == {"tags": ["studio-v*"]}
+    assert ON["workflow_dispatch"]["inputs"]["skip_deps_cache"]["default"] == "false"
+
+
+def test_least_privilege():
+    assert WF["permissions"] == {"contents": "read"}
+    assert all("permissions" not in j for n, j in WF["jobs"].items() if n != "publish")
+
+
+def test_publish_overwrites_and_is_tag_only():
+    p = WF["jobs"]["publish"]
+    assert p["permissions"] == {"contents": "write"} and "refs/tags/studio-v" in p["if"]
+    assert set(p["needs"]) == {"prepare", "windows", "macos"}
+    rel = next(s for s in p["steps"] if s.get("uses", "").startswith("softprops/action-gh-release@"))
+    assert rel["with"]["overwrite_files"] is True
+    assert rel["with"]["tag_name"] == "${{ github.ref_name }}"
+
+
+def test_all_actions_pinned():
+    for j in WF["jobs"].values():
+        for s in j.get("steps", []):
+            u = s.get("uses", "")
+            if u and not u.startswith("./"):
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u), u
+
+
+def test_matrix_and_timeouts():
+    inc = WF["jobs"]["macos"]["strategy"]["matrix"]["include"]
+    assert {(i["os"], i["arch"]) for i in inc} == {("macos-15", "arm64"), ("macos-15-intel", "x86_64")}
+    assert WF["jobs"]["macos"]["strategy"]["fail-fast"] is False
+    assert WF["jobs"]["windows"]["runs-on"] == "windows-2022"
+    assert all(WF["jobs"][j]["timeout-minutes"] == 360 for j in ("windows", "macos"))
+
+
+def test_build_inputs_match_upstream_ci():
+    w = next(s for s in _steps("windows") if s.get("uses") == "./.github/actions/build-windows")["with"]
+    assert (w["build-type"], w["qt-version"], w["python-version"], w["cmake-version"], w["vfx-platform"],
+            w["msvc-component"], w["msvc-compiler"]) == \
+           ("Release", "6.5.3", "3.11", "3.31.6", "CY2025", "14.40.17.10.x86.x64", "14.40.33807")
+    m = next(s for s in _steps("macos") if s.get("uses") == "./.github/actions/build-macos")["with"]
+    assert (m["build-type"], m["qt-version"], m["qt-version-short"], m["python-version"],
+            m["cmake-version"], m["vfx-platform"]) == ("Release", "6.5.3", "6.5", "3.11", "3.31.6", "CY2025")
+
+
+def test_floor_switch():
+    assert WF["env"]["MACOS_MIN_VERSION"] == "11.0"
+    assert WF["env"]["BIGSUR_FLOOR"] in ("true", "false")
+
+
+def test_build_steps_apply_patches_first():
+    for job in ("windows", "macos"):
+        runs = [s.get("run", "") for s in _steps(job)]
+        uses = [s.get("uses", "") for s in _steps(job)]
+        patch_idx = next(i for i, r in enumerate(runs) if "apply_patches.py" in r)
+        build_idx = next(i for i, u in enumerate(uses) if u.startswith("./.github/actions/build-"))
+        assert patch_idx < build_idx, job
+
+
+def test_macos_failure_paths_keep_reports():
+    steps = {s.get("id"): s for s in _steps("macos") if s.get("id")}
+    assert steps["build"]["continue-on-error"] is True
+    assert steps["verify"]["if"] == "always()" and steps["verify"]["continue-on-error"] is True
+    report = next(s for s in _steps("macos") if s.get("uses", "").startswith("actions/upload-artifact@")
+                  and "verify" in s["with"]["name"])
+    assert report["if"] == "always()"
+
+
+def test_prepare_sets_up_python_before_pip():
+    """ubuntu-latest's system Python is externally managed (PEP 668); pip needs setup-python."""
+    steps = _steps("prepare")
+    setup = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/setup-python@"))
+    pip = next(i for i, s in enumerate(steps) if "pip install" in s.get("run", ""))
+    assert setup < pip
