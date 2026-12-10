@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Ad-hoc sign RV.app and wrap it in OpenRV-<version>-macos-<arch>.dmg.
+# Usage: package-macos.sh <app> <version> <arch> <out_dir>
+# Re-signing is mandatory: the build's install_name_tool edits invalidate signatures, and
+# arm64 macOS kills unsigned code.
+set -euo pipefail
+
+if [[ $# -ne 4 ]]; then
+  echo "usage: $0 <app> <version> <arch> <out_dir>" >&2
+  exit 2
+fi
+app="$1"
+version="$2"
+arch="$3"
+out_dir="$4"
+
+if [[ ! -d "$app" ]]; then
+  echo "::error::App bundle not found: $app" >&2
+  exit 1
+fi
+
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+
+mkdir -p "$out_dir"
+staging="$(mktemp -d)"
+trap 'rm -rf "$staging"' EXIT
+ditto "$app" "$staging/$(basename "$app")"
+ln -s /Applications "$staging/Applications"
+
+dmg="$out_dir/OpenRV-$version-macos-$arch.dmg"
+hdiutil create -volname "OpenRV $version" -srcfolder "$staging" -format UDZO -ov "$dmg"
+echo "$dmg"
