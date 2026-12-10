@@ -1,0 +1,5 @@
+# Keep LF in every checkout (Windows runners default to core.autocrlf=true).
+*.patch -text
+*.sh text eol=lf
+shim/brew text eol=lf
+*.py text eol=lf
