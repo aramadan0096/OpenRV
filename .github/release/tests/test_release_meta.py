@@ -1,0 +1,85 @@
+import pytest
+
+from release_meta import compute_version, main, render_notes, upstream_version
+
+CMAKE = (
+    'SET(RV_MAJOR_VERSION "4" CACHE STRING "x")\n'
+    'SET(RV_MINOR_VERSION "1" CACHE STRING "x")\n'
+    'SET(RV_REVISION_NUMBER "0" CACHE STRING "x")\n'
+)
+
+
+def test_upstream_version():
+    assert upstream_version(CMAKE) == "4.1.0"
+
+
+def test_upstream_version_missing_raises():
+    with pytest.raises(ValueError):
+        upstream_version('SET(RV_MAJOR_VERSION "4")')
+
+
+def test_tag_version():
+    assert compute_version("tag", "studio-v4.1.0-1", "a" * 40, "4.1.0") == "v4.1.0-1"
+
+
+def test_dispatch_version():
+    sha = "1a2b3c4d5e" + "0" * 30
+    assert compute_version("branch", "studio/4.1", sha, "4.1.0") == "4.1.0-dev-1a2b3c4"
+
+
+def test_tag_version_mismatch_fails():
+    with pytest.raises(ValueError, match=r"4\.1\.1.*4\.1\.0"):
+        compute_version("tag", "studio-v4.1.1-1", "a" * 40, "4.1.0")
+
+
+@pytest.mark.parametrize("tag", ["studio-4.1.0", "studio-v4.1.0", "v4.1.0", "studio-v4.1-1"])
+def test_malformed_tag_fails(tag):
+    with pytest.raises(ValueError):
+        compute_version("tag", tag, "a" * 40, "4.1.0")
+
+
+def test_notes_contents():
+    n = render_notes("v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "f" * 40, ["0001-fix.patch"])
+    for s in [
+        "v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "f" * 40, "Qt 6.5.3", "Python 3.11", "CY2025",
+        "macOS 11", "0001-fix.patch", "xattr -dr com.apple.quarantine", "More info", "Run anyway",
+    ]:
+        assert s in n
+
+
+def test_notes_no_patches():
+    assert "Build-time patches: none" in render_notes("v", "4.1.0", "b", "s", [])
+
+
+def test_cli_version_writes_github_output(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    cm = tmp_path / "CMakeLists.txt"
+    cm.write_text(CMAKE)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    rc = main(["version", "--ref-type", "tag", "--ref-name", "studio-v4.1.0-2",
+               "--sha", "a" * 40, "--cmakelists", str(cm)])
+    assert rc == 0
+    text = out.read_text()
+    assert "version=v4.1.0-2\n" in text and "upstream_version=4.1.0\n" in text
+
+
+def test_cli_version_bad_tag_exits_1(tmp_path, capsys):
+    cm = tmp_path / "CMakeLists.txt"
+    cm.write_text(CMAKE)
+    rc = main(["version", "--ref-type", "tag", "--ref-name", "studio-v9.9.9-1",
+               "--sha", "a" * 40, "--cmakelists", str(cm)])
+    assert rc == 1 and "9.9.9" in capsys.readouterr().out
+
+
+def test_cli_notes_lists_sorted_patches(tmp_path):
+    pd = tmp_path / "patches"
+    pd.mkdir()
+    (pd / "0002-b.patch").write_text("")
+    (pd / "0001-a.patch").write_text("")
+    (pd / ".gitkeep").write_text("")
+    out = tmp_path / "notes.md"
+    rc = main(["notes", "--version", "v4.1.0-1", "--upstream-version", "4.1.0",
+               "--upstream-branch", "RB-4.1.X-VFX2025", "--sha", "f" * 40,
+               "--patch-dir", str(pd), "--out", str(out)])
+    text = out.read_text()
+    assert rc == 0 and text.index("0001-a.patch") < text.index("0002-b.patch") and ".gitkeep" not in text
