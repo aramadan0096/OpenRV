@@ -108,6 +108,13 @@ edits or raising the Intel minimum.
   - its `CYCOMMON.cmake` matches what gets tagged, so a manual run warms the cache that the next tag build uses.
 - **Sync.** Fetch upstream, then rebase `studio/4.1` onto the updated `RB-4.1.X-VFX2025`. Because the branch
   contains only new files, conflicts should never happen. Do a manual run, then tag.
+- **Cache invalidation rule.** The dependency cache key covers only the architecture, the platform and the
+  `CYCOMMON.cmake` hash. A cache hit skips the whole dependency build, and an existing key is never overwritten.
+  - Delete the macOS dependency caches with `gh cache delete` whenever any of these change: a build-time patch,
+    `build-bigsur-deps.sh`, the deployment target, or upstream `cmake/dependencies/*` after a rebase.
+  - Otherwise a tag can ship dependencies that don't match the tagged source.
+  - `skip_deps_cache: true` doesn't help here: it also disables the save step, so it can't replace a stale entry.
+  - The README documents this rule and the exact `gh cache list`/`gh cache delete` commands.
 - **New upstream release line** (for example `RB-4.2.X-…`). Create `studio/4.2` from it, carry the release files
   across, and switch the default branch. Note that a future line on CY2026 or Qt 6.8 can't support Big Sur.
 
@@ -188,7 +195,9 @@ patch.
 4. Run `./.github/actions/build-macos` with the inputs `ci-macos.yml` → `macos-pr` uses on `RB-4.1.X-VFX2025`:
    Release, Qt 6.5.3 (`6.5`), Python 3.11, CMake 3.31.6, CY2025, plus `skip_deps_cache` from the dispatch input
    (`false` on tags).
-5. **Verify** (`verify-macos.sh _install/RV.app`, `continue-on-error: true`, outcome recorded):
+5. **Verify** (`verify-macos.sh <app>`, `if: always()`, `continue-on-error: true`, outcome recorded). `<app>` is
+   `_install/RV.app`. If the composite action stopped before install, for example on a fatal `ctest` failure, `<app>`
+   falls back to the staged app under `_build/stage/app`, so a failed run still yields a report.
    - Check every Mach-O file under `RV.app` (detected by magic, not by extension): executables, dylibs,
      frameworks, Qt plugins, Python `.so` files.
    - The minimum OS from `LC_BUILD_VERSION` (`minos`) or `LC_VERSION_MIN_MACOSX` must be ≤ 11.0.
@@ -230,8 +239,9 @@ Each stage must be green before the next.
    Sur the app is. Record how long each job takes.
 2. **Big Sur floor.** Turn on `MACOSX_DEPLOYMENT_TARGET`, the static Python deps and the shim. Make the gate
    enforcing.
-   - Clear the stage-1 dependency caches first: `gh cache delete`, or one run with `skip_deps_cache: true`. The cache
-     key ignores the deployment target, so stale macOS 15 deps would otherwise get reused.
+   - Delete the stage-1 dependency caches first, with `gh cache delete`. Only deleting works: a
+     `skip_deps_cache: true` run doesn't save, and existing keys are never overwritten. The key ignores the
+     deployment target, so stale macOS 15 dependencies would otherwise get reused.
    - Add build-time patches only where needed, then iterate until the gate passes on both architectures.
 3. **Acceptance on real hardware.** The studio tests a release on a Big Sur Intel Mac and an Apple Silicon Mac
    (launch, open an EXR sequence and a MOV, play, open the Python console), and on Windows 10/11.
@@ -263,6 +273,11 @@ build takes hours, so batch fixes per run.
   overrides for the four prefixes.
 - **Other hidden Homebrew linkage** besides the four known libraries. The verify gate and the
   `DYLD_PRINT_LIBRARIES` check find it. Fix each case in `build-bigsur-deps.sh` and the shim, or with a patch.
+- **Two likely stage-2 offenders.**
+  - pip may install prebuilt wheels tagged for the runner's macOS (15) rather than for 11. The verify gate covers
+    their `.so` files.
+  - On Intel runners, `/usr/local` is a default search path, so Homebrew libraries such as gettext or gdbm can leak
+    into Python modules.
 - **Upstream changes to the composite actions or to patched files** can break the release build. A patch that no
   longer applies fails loudly. Mitigation: do a manual run after every rebase, before tagging.
 - **Intel runner retirement** (about August 2027) and **Qt 6.5 out of LTS** are known and accepted.
@@ -275,11 +290,13 @@ build takes hours, so batch fixes per run.
 - Signing inside-out instead of `--deep`, if `--deep` causes trouble.
 - Cosmetics: the dmg layout and volume icon.
 - Whether to bundle the VC++ runtime or document the redistributable; bundling is preferred.
-- Tag pushes and `dorny/paths-filter`: if the composite action's paths-filter step errors or misbehaves on a tag push,
-  set `skip_deps_cache: 'true'` for tag runs. Design for cold builds; the cache is a bonus.
+- Tag pushes and `dorny/paths-filter`: the composite action runs that step on every Release build, whatever
+  `skip_deps_cache` says. If it errors on a tag push, fix it with a build-time patch to the composite action, for
+  example by giving it an explicit `base`. Design for cold builds; the cache is a bonus.
 
 ## Calls made by the author, not the user (check these)
 
+- One workflow file with three build jobs and a publish job, not three separate workflow files.
 - `studio/4.1` becomes the fork's default branch.
 - Tag prefix `studio-v`.
 - Dispatch runs never publish.
