@@ -21,11 +21,22 @@ class PatchError(Exception):
 
 
 def list_patches(patch_dir: Path) -> list[Path]:
+    if not patch_dir.is_dir():
+        raise FileNotFoundError(f"Patch directory {patch_dir} does not exist")
     return sorted(patch_dir.glob("*.patch"), key=lambda p: p.name)
 
 
 def _git(repo_root: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True)
+
+
+def _rollback(repo_root: Path) -> None:
+    """Undo patches applied with --index, including files they added (and nothing else)."""
+    added = _git(repo_root, "diff", "--cached", "--name-only", "--diff-filter=A", "-z").stdout
+    _git(repo_root, "reset", "-q")
+    _git(repo_root, "checkout", "--", ".")
+    for rel in filter(None, added.split("\0")):
+        (repo_root / rel).unlink(missing_ok=True)
 
 
 def apply_patches(patch_dir: Path, repo_root: Path) -> list[str]:
@@ -34,8 +45,7 @@ def apply_patches(patch_dir: Path, repo_root: Path) -> list[str]:
         result = _git(repo_root, "apply", "--index", "--whitespace=nowarn", str(patch.resolve()))
         if result.returncode != 0:
             if applied:
-                _git(repo_root, "reset", "-q")
-                _git(repo_root, "checkout", "--", ".")
+                _rollback(repo_root)
             raise PatchError(patch.name, result.stderr)
         applied.append(patch.name)
     return applied
@@ -48,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         applied = apply_patches(args.patch_dir, args.repo_root)
-    except PatchError as e:
+    except (PatchError, FileNotFoundError) as e:
         print(f"::error::{e}")
         return 1
     if not applied:

@@ -6,7 +6,9 @@ name: Studio Release Builds
 on:
   push:
     tags:
-      - "studio-v*"
+      # studio-* rather than studio-v*: a malformed tag (e.g. studio-4.1.0) still reaches
+      # prepare, which rejects it with an explanation instead of silently not running.
+      - "studio-*"
   workflow_dispatch:
     inputs:
       skip_deps_cache:
@@ -134,15 +136,16 @@ jobs:
           echo "MACOSX_DEPLOYMENT_TARGET=$MACOS_MIN_VERSION" >> "$GITHUB_ENV"
           echo "BIGSUR_DEPS_PREFIX=$RUNNER_TEMP/bigsur-deps" >> "$GITHUB_ENV"
 
-      - name: Cache Big Sur Python deps
+      - name: Restore Big Sur Python deps
         if: env.BIGSUR_FLOOR == 'true'
         id: depscache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bigsur-deps
-          key: bigsur-deps-${{ matrix.arch }}-${{ hashFiles('.github/release/build-bigsur-deps.sh') }}
+          key: bigsur-deps-${{ matrix.arch }}-${{ env.MACOS_MIN_VERSION }}-${{ hashFiles('.github/release/build-bigsur-deps.sh', '.github/release/verify_macos.py') }}
 
       - name: Build Big Sur Python deps
+        id: bigsurdeps
         if: env.BIGSUR_FLOOR == 'true' && steps.depscache.outputs.cache-hit != 'true'
         run: bash .github/release/build-bigsur-deps.sh "$BIGSUR_DEPS_PREFIX"
 
@@ -163,6 +166,14 @@ jobs:
           cmake-version: "3.31.6"
           vfx-platform: CY2025
           skip_deps_cache: ${{ inputs.skip_deps_cache || 'false' }}
+
+      - name: Save Big Sur Python deps
+        # Saved even when the OpenRV build fails, so stage-2 iterations don't rebuild them.
+        if: always() && env.BIGSUR_FLOOR == 'true' && steps.depscache.outputs.cache-hit != 'true' && steps.bigsurdeps.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bigsur-deps
+          key: bigsur-deps-${{ matrix.arch }}-${{ env.MACOS_MIN_VERSION }}-${{ hashFiles('.github/release/build-bigsur-deps.sh', '.github/release/verify_macos.py') }}
 
       - name: Verify app bundle
         id: verify
@@ -247,7 +258,7 @@ jobs:
           --version "$VERSION" --upstream-version "$UPSTREAM_VERSION"
           --upstream-branch "$UPSTREAM_BRANCH" --sha "$GITHUB_SHA"
           --patch-dir .github/release/patches --out notes.md
-          --bigsur-floor "$BIGSUR_FLOOR"
+          --bigsur-floor "$BIGSUR_FLOOR" --macos-min "$MACOS_MIN_VERSION"
 
       - name: Create or update the release
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0

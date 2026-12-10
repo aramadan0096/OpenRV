@@ -120,7 +120,8 @@ edits or raising the Intel minimum.
 
 ### Triggers and versioning
 
-- `push: tags: ['studio-v*']`. Tag format: `studio-v<upstream-version>-<n>`, for example `studio-v4.1.0-1`, where
+- `push: tags: ['studio-*']`. The trigger is broader than the format on purpose: a malformed tag still reaches
+  `prepare` and is rejected with an explanation, instead of silently not running. Tag format: `studio-v<upstream-version>-<n>`, for example `studio-v4.1.0-1`, where
   `<upstream-version>` is the version in the tagged commit's `CMakeLists.txt` (`RV_MAJOR`/`MINOR`/`REVISION`). The
   prefix can't collide with upstream's `vX.Y.Z` tags.
 - `workflow_dispatch` with one input, `skip_deps_cache` (default `false`). Dispatch runs never publish.
@@ -168,7 +169,7 @@ edits or raising the Intel minimum.
      folder.
    - It makes sure the MSVC runtime DLLs the binaries need are inside the package, or documents in the README that
      artists need the VC++ redistributable. Bundling is preferred.
-4. Upload the zip as artifact `windows-x86_64`.
+4. Upload the zip as artifact `pkg-windows-x86_64`.
 
 ### Job: `macos` (matrix: `macos-15`/arm64 and `macos-15-intel`/x86_64)
 
@@ -212,7 +213,8 @@ patch.
    `codesign --verify --deep --strict RV.app`. Then run `hdiutil create -format UDZO` on a folder containing
    `RV.app` and an `Applications` symlink, giving `OpenRV-<ver>-macos-<arch>.dmg`. Re-signing is mandatory: staging
    runs `install_name_tool`, which invalidates signatures, and arm64 kills unsigned code.
-7. **Upload** the dmg and `verify-report.txt` as artifact `macos-<arch>`, with `if: always()` whenever the files
+7. **Upload** the dmg as artifact `pkg-macos-<arch>`, and `verify-report.txt` as `verify-macos-<arch>`. The `pkg-` prefix lets
+   publish download only packages. Upload with `if: always()` whenever the files
    exist. A failed run is still worth hours, so keep its outputs.
 8. If the verify step failed, fail the job, so that publish can't run.
 

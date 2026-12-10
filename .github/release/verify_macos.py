@@ -31,6 +31,7 @@ _MACHO_MAGICS = {
     bytes.fromhex("cefaedfe"), bytes.fromhex("cffaedfe"),
 }
 _FAT_MAGIC = bytes.fromhex("cafebabe")
+_FAT64_MAGIC = bytes.fromhex("cafebabf")
 PYTHON_IMPORT_CHECK = "import lzma, readline, tkinter, ssl, sqlite3"
 
 
@@ -115,7 +116,7 @@ def is_macho(path: Path) -> bool:
         return False
     if len(head) < 4:
         return False
-    if head[:4] in _MACHO_MAGICS:
+    if head[:4] in _MACHO_MAGICS or head[:4] == _FAT64_MAGIC:
         return True
     if head[:4] == _FAT_MAGIC and len(head) == 8:
         # Java class files share this magic; their next word (version) is >= 45.

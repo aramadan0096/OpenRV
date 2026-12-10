@@ -154,3 +154,9 @@ def test_cli_scan_crash_still_writes_report(tmp_path, monkeypatch):
                "--max-minos", "11.0", "--workspace", "/ws", "--report", str(report)])
     assert rc == 1
     assert "verify crashed" in report.read_text() and "kaboom" in report.read_text()
+
+
+def test_fat64_magic(tmp_path):
+    p = tmp_path / "fat64"
+    p.write_bytes(bytes.fromhex("cafebabf00000002"))
+    assert is_macho(p)

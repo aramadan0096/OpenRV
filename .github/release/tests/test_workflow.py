@@ -13,7 +13,8 @@ def _steps(job):
 
 
 def test_triggers():
-    assert ON["push"] == {"tags": ["studio-v*"]}
+    # studio-* (not studio-v*) so a malformed tag like studio-4.1.0 reaches prepare and fails loudly.
+    assert ON["push"] == {"tags": ["studio-*"]}
     assert ON["workflow_dispatch"]["inputs"]["skip_deps_cache"]["default"] == "false"
 
 
@@ -36,7 +37,7 @@ def test_all_actions_pinned():
         for s in j.get("steps", []):
             u = s.get("uses", "")
             if u and not u.startswith("./"):
-                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u), u
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+(/[\w.-]+)*@[0-9a-f]{40}", u), u
 
 
 def test_matrix_and_timeouts():
@@ -111,3 +112,19 @@ def test_build_jobs_do_not_leak_generic_env_into_build():
     for job in ("windows", "macos"):
         env = WF["jobs"][job].get("env", {})
         assert not {"VERSION", "ARCH"} & set(env), job
+
+
+def test_notes_get_floor_from_workflow_env():
+    notes = next(s for s in _steps("publish") if "release_meta.py notes" in s.get("run", ""))
+    assert '--macos-min "$MACOS_MIN_VERSION"' in notes["run"]
+
+
+def test_bigsur_deps_cache_key_and_save_on_failure():
+    steps = _steps("macos")
+    restore = next(s for s in steps if s.get("uses", "").startswith("actions/cache/restore@"))
+    save = next(s for s in steps if s.get("uses", "").startswith("actions/cache/save@"))
+    key = restore["with"]["key"]
+    assert "env.MACOS_MIN_VERSION" in key and "verify_macos.py" in key and "build-bigsur-deps.sh" in key
+    assert save["with"]["key"] == key
+    assert "always()" in save["if"] and steps.index(save) > steps.index(
+        next(s for s in steps if s.get("id") == "build"))

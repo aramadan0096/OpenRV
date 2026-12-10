@@ -115,3 +115,29 @@ def test_lf_patch_applies_to_autocrlf_checkout(tmp_path):
     assert b"\r\n" in (win / "a.txt").read_bytes()
     assert apply_patches(d, win) == ["0001-a.patch"]
     assert (win / "a.txt").read_bytes().replace(b"\r\n", b"\n") == b"hello\nthere\n"
+
+
+def test_missing_patch_dir_fails(repo, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        apply_patches(tmp_path / "typo", repo)
+
+
+def test_cli_missing_patch_dir_exit_1(repo, tmp_path, capsys):
+    assert main([str(tmp_path / "typo"), "--repo-root", str(repo)]) == 1
+    assert "::error::" in capsys.readouterr().out
+
+
+def test_rollback_removes_files_added_by_earlier_patches(repo, tmp_path):
+    d = tmp_path / "p"
+    d.mkdir()
+    (repo / "new.txt").write_bytes(b"added\n")
+    git(repo, "add", "-N", "new.txt")
+    (d / "0001-add.patch").write_bytes(git(repo, "diff").encode())
+    git(repo, "reset", "-q")
+    (repo / "new.txt").unlink()
+    (d / "0002-bad.patch").write_text("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-nope\n+x\n")
+    (repo / "keep.txt").write_bytes(b"untracked user file\n")
+    with pytest.raises(PatchError):
+        apply_patches(d, repo)
+    assert not (repo / "new.txt").exists()
+    assert (repo / "keep.txt").exists()  # unrelated untracked files survive

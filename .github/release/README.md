@@ -30,8 +30,10 @@ Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
    git push fork studio-v<X.Y.Z>-<n>
    ```
 
-   `<n>` counts studio rebuilds of the same upstream version. A tag whose version doesn't
-   match the tagged `CMakeLists.txt` fails in the first job, within minutes.
+   `<n>` counts studio rebuilds of the same upstream version. Any tag starting with `studio-`
+   starts the workflow, and the first job rejects it within minutes if it's malformed
+   (e.g. `studio-4.1.0`, missing the `v`) or if its version doesn't match the tagged
+   `CMakeLists.txt`. Delete a rejected tag with `git push fork :refs/tags/<tag>`.
 3. The tag run publishes a GitHub Release with the three packages, `SHA256SUMS.txt` and
    generated notes. Re-running it replaces the assets.
 

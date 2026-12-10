@@ -51,7 +51,7 @@ export LDFLAGS="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 
 fetch() { # fetch <url> <sha256> <dest>
-  curl -fsSL --retry 5 --retry-delay 5 -o "$3" "$1"
+  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$3" "$1"
   echo "$2  $3" | shasum -a 256 -c -
 }
 

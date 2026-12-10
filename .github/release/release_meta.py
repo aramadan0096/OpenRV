@@ -19,7 +19,6 @@ _VERSION_PARTS = ("RV_MAJOR_VERSION", "RV_MINOR_VERSION", "RV_REVISION_NUMBER")
 QT_VERSION = "6.5.3"
 PYTHON_VERSION = "3.11"
 VFX_PLATFORM = "CY2025"
-MACOS_MIN = "11.0"
 
 
 def upstream_version(cmakelists_text: str) -> str:
@@ -48,16 +47,18 @@ def compute_version(ref_type: str, ref_name: str, sha: str, upstream: str) -> st
 
 
 def render_notes(
-    version: str, upstream: str, upstream_branch: str, sha: str, patches: list[str], bigsur_floor: bool = True
+    version: str, upstream: str, upstream_branch: str, sha: str, patches: list[str], *,
+    macos_min: str, bigsur_floor: bool = True,
 ) -> str:
     patch_lines = "\n".join(f"- `{p}`" for p in patches) if patches else ""
     patch_section = (
         f"Build-time patches:\n\n{patch_lines}" if patches else "Build-time patches: none"
     )
     macos_line = (
-        f"Runs on macOS 11 (Big Sur) and later (deployment target {MACOS_MIN}), on Intel and Apple Silicon"
+        f"Runs on macOS {macos_min}{' (Big Sur)' if macos_min.split('.')[0] == '11' else ''} and later"
+        f" (deployment target {macos_min}), on Intel and Apple Silicon"
         if bigsur_floor
-        else "macOS packages need the build runner's macOS (15); the macOS 11 floor is not enabled in this build"
+        else f"macOS packages need the build runner's macOS (15); the macOS {macos_min.split('.')[0]} floor is not enabled in this build"
     )
     return f"""# OpenRV {version}
 
@@ -113,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     pn.add_argument("--patch-dir", required=True, type=Path)
     pn.add_argument("--out", required=True, type=Path)
     pn.add_argument("--bigsur-floor", choices=["true", "false"], default="true")
+    pn.add_argument("--macos-min", required=True, help="the workflow's MACOS_MIN_VERSION")
 
     args = parser.parse_args(argv)
     try:
@@ -124,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             patches = sorted(p.name for p in args.patch_dir.glob("*.patch"))
             notes = render_notes(
                 args.version, args.upstream_version, args.upstream_branch, args.sha, patches,
-                bigsur_floor=args.bigsur_floor == "true",
+                macos_min=args.macos_min, bigsur_floor=args.bigsur_floor == "true",
             )
             args.out.write_text(notes, encoding="utf-8")
     except ValueError as e:

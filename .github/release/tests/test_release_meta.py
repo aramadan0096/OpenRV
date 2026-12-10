@@ -39,7 +39,7 @@ def test_malformed_tag_fails(tag):
 
 
 def test_notes_contents():
-    n = render_notes("v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "f" * 40, ["0001-fix.patch"])
+    n = render_notes("v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "f" * 40, ["0001-fix.patch"], macos_min="11.0")
     for s in [
         "v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "f" * 40, "Qt 6.5.3", "Python 3.11", "CY2025",
         "macOS 11", "0001-fix.patch", "xattr -dr com.apple.quarantine", "More info", "Run anyway",
@@ -48,7 +48,7 @@ def test_notes_contents():
 
 
 def test_notes_no_patches():
-    assert "Build-time patches: none" in render_notes("v", "4.1.0", "b", "s", [])
+    assert "Build-time patches: none" in render_notes("v", "4.1.0", "b", "s", [], macos_min="11.0")
 
 
 def test_cli_version_writes_github_output(tmp_path, monkeypatch):
@@ -80,13 +80,13 @@ def test_cli_notes_lists_sorted_patches(tmp_path):
     out = tmp_path / "notes.md"
     rc = main(["notes", "--version", "v4.1.0-1", "--upstream-version", "4.1.0",
                "--upstream-branch", "RB-4.1.X-VFX2025", "--sha", "f" * 40,
-               "--patch-dir", str(pd), "--out", str(out)])
+               "--patch-dir", str(pd), "--out", str(out), "--macos-min", "11.0"])
     text = out.read_text()
     assert rc == 0 and text.index("0001-a.patch") < text.index("0002-b.patch") and ".gitkeep" not in text
 
 
 def test_notes_without_floor_do_not_claim_big_sur():
-    n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], bigsur_floor=False)
+    n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], macos_min="11.0", bigsur_floor=False)
     assert "Big Sur" not in n.split("## Installing")[0].replace("NOT", "")
     assert "macOS 11 floor is not enabled" in n
 
@@ -96,5 +96,15 @@ def test_cli_notes_floor_flag(tmp_path):
     pd.mkdir()
     out = tmp_path / "n.md"
     rc = main(["notes", "--version", "v", "--upstream-version", "4.1.0", "--upstream-branch", "b",
-               "--sha", "s", "--patch-dir", str(pd), "--out", str(out), "--bigsur-floor", "false"])
+               "--sha", "s", "--patch-dir", str(pd), "--out", str(out), "--bigsur-floor", "false",
+               "--macos-min", "11.0"])
     assert rc == 0 and "macOS 11 floor is not enabled" in out.read_text()
+
+
+def test_notes_use_given_floor_not_a_constant():
+    assert "deployment target 12.0" in render_notes("v", "4.1.0", "b", "s", [], macos_min="12.0")
+
+
+def test_no_duplicated_floor_constant():
+    import release_meta
+    assert not hasattr(release_meta, "MACOS_MIN")
