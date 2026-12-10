@@ -1,0 +1,19 @@
+Why: MSYS2 stopped publishing mingw-w64-x86_64-cmake-cmcldeps for MINGW64 on 2026-12-07
+(msys2/MINGW-packages#34273). RB-4.1.X-VFX2025's Windows build action still installs it, so
+the MSYS2 setup step fails with 'target not found'. This is upstream's fix from main
+(AcademySoftwareFoundation/OpenRV#1556, commit 84a5f1b9), not yet backported to the release
+branch. Drop this patch once RB-4.1.X-VFX2025 contains it (the patch will then fail to apply).
+Stage: 1 (first Windows release run).
+
+diff --git a/.github/actions/build-windows/action.yml b/.github/actions/build-windows/action.yml
+index 706b56bf..8f073149 100644
+--- a/.github/actions/build-windows/action.yml
++++ b/.github/actions/build-windows/action.yml
+@@ -60,7 +60,6 @@ runs:
+         install: >-
+           mingw-w64-x86_64-autotools
+           mingw-w64-x86_64-cmake
+-          mingw-w64-x86_64-cmake-cmcldeps
+           mingw-w64-x86_64-glew
+           mingw-w64-x86_64-libarchive
+           mingw-w64-x86_64-make

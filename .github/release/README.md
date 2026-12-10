@@ -16,7 +16,8 @@ Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
 - `studio/4.1` is the fork's **default branch**. It is upstream `RB-4.1.X-VFX2025` plus new files
   only: the workflow, `.github/release/*`, and the design docs. It must never contain edits to
   upstream files.
-- `origin` is upstream ASWF. Never push there. The fork is the `fork` remote.
+- Remotes: `origin` is the studio fork (`aramadan0096/OpenRV`) and `upstream` is ASWF. Never push to
+  `upstream`.
 
 ## Cutting a release
 
@@ -27,27 +28,28 @@ Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
 
    ```sh
    git tag studio-v<X.Y.Z>-<n>      # e.g. studio-v4.1.0-1; X.Y.Z must match CMakeLists.txt
-   git push fork studio-v<X.Y.Z>-<n>
+   git push origin studio-v<X.Y.Z>-<n>
    ```
 
    `<n>` counts studio rebuilds of the same upstream version. Any tag starting with `studio-`
    starts the workflow, and the first job rejects it within minutes if it's malformed
    (e.g. `studio-4.1.0`, missing the `v`) or if its version doesn't match the tagged
-   `CMakeLists.txt`. Delete a rejected tag with `git push fork :refs/tags/<tag>`.
+   `CMakeLists.txt`. Delete a rejected tag with `git push origin :refs/tags/<tag>`.
 3. The tag run publishes a GitHub Release with the three packages, `SHA256SUMS.txt` and
    generated notes. Re-running it replaces the assets.
 
 ## Syncing with upstream
 
 ```sh
-git fetch origin
+git fetch upstream
 git checkout studio/4.1
-git rebase origin/RB-4.1.X-VFX2025
-git push --force-with-lease fork studio/4.1
+git rebase upstream/RB-4.1.X-VFX2025
+git push --force-with-lease origin studio/4.1
 ```
 
-Then do a manual run before tagging. A build-time patch that no longer applies fails the build
-and names the patch.
+Then do a manual run before tagging. A build-time patch that no longer applies fails the
+`prepare` job within minutes (`test_build_patches.py`) and names the patch. When upstream
+backports a fix that a patch carries, delete that patch.
 
 ## Cache invalidation rule
 
