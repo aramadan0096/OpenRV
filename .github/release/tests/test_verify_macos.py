@@ -89,12 +89,35 @@ def test_python_loads(fixtures_dir):
 
 
 def test_find_bundled_python(tmp_path):
+    """OpenRV stages Python's bin/ into RV.app/Contents/MacOS (python3.cmake, RV_STAGE_BIN_DIR)."""
     app = tmp_path / "RV.app"
-    b = app / "Contents/Frameworks/Python.framework/Versions/3.11/bin"
-    b.mkdir(parents=True)
-    (b / "python3").write_text("")
-    assert find_bundled_python(app) == b / "python3"
+    macos = app / "Contents/MacOS"
+    macos.mkdir(parents=True)
+    (macos / "python3.11").write_text("")
+    assert find_bundled_python(app) == macos / "python3.11"
+    (macos / "python3").write_text("")
+    assert find_bundled_python(app) == macos / "python3"
     assert find_bundled_python(tmp_path / "none.app") is None
+
+
+def test_find_bundled_python_accepts_internal_symlink(tmp_path):
+    app = tmp_path / "RV.app"
+    macos = app / "Contents/MacOS"
+    macos.mkdir(parents=True)
+    (macos / "python3.11").write_text("")
+    try:
+        os.symlink("python3.11", macos / "python3")
+    except (OSError, NotImplementedError):
+        import pytest
+        pytest.skip("no symlink privilege")
+    assert find_bundled_python(app) == macos / "python3"
+
+
+def test_find_bundled_python_ignores_config_scripts(tmp_path):
+    macos = tmp_path / "RV.app/Contents/MacOS"
+    macos.mkdir(parents=True)
+    (macos / "python3.11-config").write_text("")
+    assert find_bundled_python(tmp_path / "RV.app") is None
 
 
 def test_resolve_app_falls_back_to_staged(tmp_path):
@@ -109,3 +132,25 @@ def test_cli_no_app_exits_2_even_report_only(tmp_path):
                "--max-minos", "11.0", "--workspace", "/ws", "--report", str(tmp_path / "r.txt"),
                "--report-only"])
     assert rc == 2
+
+
+def test_run_missing_executable_does_not_raise(tmp_path):
+    import verify_macos
+    res = verify_macos._run([str(tmp_path / "no-such-python")])
+    assert res.returncode != 0 and res.stderr
+
+
+def test_cli_scan_crash_still_writes_report(tmp_path, monkeypatch):
+    import verify_macos
+
+    def boom(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(verify_macos, "scan", boom)
+    app = tmp_path / "RV.app"
+    app.mkdir()
+    report = tmp_path / "r.txt"
+    rc = main(["--app", str(app), "--fallback-app", str(tmp_path / "y"), "--arch", "arm64",
+               "--max-minos", "11.0", "--workspace", "/ws", "--report", str(report)])
+    assert rc == 1
+    assert "verify crashed" in report.read_text() and "kaboom" in report.read_text()

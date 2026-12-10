@@ -153,12 +153,20 @@ def python_load_offenses(dyld_output: str, forbidden: list[str], app_root: str) 
 
 
 def find_bundled_python(app: Path) -> Path | None:
-    contents = app / "Contents"
-    if not contents.is_dir():
+    """RV's interpreter lives in Contents/MacOS (python3.cmake copies Python's bin/ to RV_STAGE_BIN_DIR)."""
+    macos = app / "Contents" / "MacOS"
+    if not macos.is_dir():
         return None
-    for p in sorted(contents.glob("**/bin/python3")):
-        if p.is_file() and not p.is_symlink():
-            return p
+    app_real = app.resolve()
+    candidates = [macos / "python3"] + sorted(
+        p for p in macos.glob("python3.*") if re.fullmatch(r"python3\.\d+", p.name)
+    )
+    for p in candidates:
+        if not p.is_file():
+            continue
+        if p.is_symlink() and app_real not in p.resolve().parents:
+            continue
+        return p
     return None
 
 
@@ -170,7 +178,10 @@ def resolve_app(primary: Path, fallback: Path) -> Path | None:
 
 
 def _run(cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, env=env)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", f"{type(e).__name__}: {e}")
 
 
 def scan(app: Path, arch: str, max_minos: str, forbidden: list[str]) -> tuple[int, list[str]]:
@@ -220,14 +231,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     forbidden = ["/opt/homebrew", "/usr/local", "/Users/", args.workspace]
-    count, errs = scan(app, args.arch, args.max_minos, forbidden)
+    try:
+        count, errs = scan(app, args.arch, args.max_minos, forbidden)
+    except Exception as e:  # keep the report: it is the point of a failed multi-hour run
+        count, errs = 0, [f"verify crashed: {type(e).__name__}: {e}"]
     level = "warning" if args.report_only else "error"
     header = f"App: {app}\nMach-O files checked: {count}, offenses: {len(errs)}\n"
     args.report.write_text(header + "".join(e + "\n" for e in errs), encoding="utf-8")
     print(header, end="")
     for e in errs:
         print(f"::{level}::{e.splitlines()[0]}")
-    if errs and not args.report_only:
+    crashed = any(e.startswith("verify crashed") for e in errs)
+    if errs and (crashed or not args.report_only):
         return 1
     return 0
 

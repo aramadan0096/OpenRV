@@ -86,3 +86,28 @@ def test_prepare_sets_up_python_before_pip():
     setup = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/setup-python@"))
     pip = next(i for i, s in enumerate(steps) if "pip install" in s.get("run", ""))
     assert setup < pip
+
+
+def test_stage1_release_is_prerelease_with_honest_notes():
+    p = WF["jobs"]["publish"]
+    notes = next(s for s in p["steps"] if "release_meta.py notes" in s.get("run", ""))
+    assert '--bigsur-floor "$BIGSUR_FLOOR"' in notes["run"]
+    rel = next(s for s in p["steps"] if s.get("uses", "").startswith("softprops/action-gh-release@"))
+    assert rel["with"]["prerelease"] == "${{ env.BIGSUR_FLOOR != 'true' }}"
+
+
+def test_publish_only_on_tag_push_not_dispatch():
+    cond = WF["jobs"]["publish"]["if"]
+    assert "github.event_name == 'push'" in cond and "refs/tags/studio-v" in cond
+
+
+def test_macos_checkout_depth_lets_paths_filter_diff():
+    """paths-filter on dispatch diffs HEAD~1..HEAD; a depth-1 clone marks every file changed and skips the cache."""
+    co = next(s for s in _steps("macos") if s.get("uses", "").startswith("actions/checkout@"))
+    assert co["with"]["fetch-depth"] == 2
+
+
+def test_build_jobs_do_not_leak_generic_env_into_build():
+    for job in ("windows", "macos"):
+        env = WF["jobs"][job].get("env", {})
+        assert not {"VERSION", "ARCH"} & set(env), job

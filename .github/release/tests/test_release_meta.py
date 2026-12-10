@@ -83,3 +83,18 @@ def test_cli_notes_lists_sorted_patches(tmp_path):
                "--patch-dir", str(pd), "--out", str(out)])
     text = out.read_text()
     assert rc == 0 and text.index("0001-a.patch") < text.index("0002-b.patch") and ".gitkeep" not in text
+
+
+def test_notes_without_floor_do_not_claim_big_sur():
+    n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], bigsur_floor=False)
+    assert "Big Sur" not in n.split("## Installing")[0].replace("NOT", "")
+    assert "macOS 11 floor is not enabled" in n
+
+
+def test_cli_notes_floor_flag(tmp_path):
+    pd = tmp_path / "p"
+    pd.mkdir()
+    out = tmp_path / "n.md"
+    rc = main(["notes", "--version", "v", "--upstream-version", "4.1.0", "--upstream-branch", "b",
+               "--sha", "s", "--patch-dir", str(pd), "--out", str(out), "--bigsur-floor", "false"])
+    assert rc == 0 and "macOS 11 floor is not enabled" in out.read_text()

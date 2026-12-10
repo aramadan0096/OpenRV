@@ -47,10 +47,17 @@ def compute_version(ref_type: str, ref_name: str, sha: str, upstream: str) -> st
     return ref_name[len("studio-"):]
 
 
-def render_notes(version: str, upstream: str, upstream_branch: str, sha: str, patches: list[str]) -> str:
+def render_notes(
+    version: str, upstream: str, upstream_branch: str, sha: str, patches: list[str], bigsur_floor: bool = True
+) -> str:
     patch_lines = "\n".join(f"- `{p}`" for p in patches) if patches else ""
     patch_section = (
         f"Build-time patches:\n\n{patch_lines}" if patches else "Build-time patches: none"
+    )
+    macos_line = (
+        f"Runs on macOS 11 (Big Sur) and later (deployment target {MACOS_MIN}), on Intel and Apple Silicon"
+        if bigsur_floor
+        else "macOS packages need the build runner's macOS (15); the macOS 11 floor is not enabled in this build"
     )
     return f"""# OpenRV {version}
 
@@ -60,7 +67,7 @@ def render_notes(version: str, upstream: str, upstream_branch: str, sha: str, pa
 - Upstream branch: `{upstream_branch}`
 - Commit: `{sha}`
 - Qt {QT_VERSION}, Python {PYTHON_VERSION}, VFX platform {VFX_PLATFORM}
-- Runs on macOS 11 (Big Sur) and later (deployment target {MACOS_MIN}), on Intel and Apple Silicon
+- {macos_line}
 
 {patch_section}
 
@@ -105,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     pn.add_argument("--sha", required=True)
     pn.add_argument("--patch-dir", required=True, type=Path)
     pn.add_argument("--out", required=True, type=Path)
+    pn.add_argument("--bigsur-floor", choices=["true", "false"], default="true")
 
     args = parser.parse_args(argv)
     try:
@@ -114,7 +122,10 @@ def main(argv: list[str] | None = None) -> int:
             _write_outputs({"version": version, "upstream_version": upstream})
         else:
             patches = sorted(p.name for p in args.patch_dir.glob("*.patch"))
-            notes = render_notes(args.version, args.upstream_version, args.upstream_branch, args.sha, patches)
+            notes = render_notes(
+                args.version, args.upstream_version, args.upstream_branch, args.sha, patches,
+                bigsur_floor=args.bigsur_floor == "true",
+            )
             args.out.write_text(notes, encoding="utf-8")
     except ValueError as e:
         print(f"::error::{e}")

@@ -29,5 +29,17 @@ ditto "$app" "$staging/$(basename "$app")"
 ln -s /Applications "$staging/Applications"
 
 dmg="$out_dir/OpenRV-$version-macos-$arch.dmg"
-hdiutil create -volname "OpenRV $version" -srcfolder "$staging" -format UDZO -ov "$dmg"
+# hdiutil intermittently fails on CI runners ("Resource busy"); retry before giving up.
+delay="${HDIUTIL_RETRY_DELAY:-10}"
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "OpenRV $version" -srcfolder "$staging" -format UDZO -ov "$dmg"; then
+    break
+  fi
+  if [[ $attempt -eq 5 ]]; then
+    echo "::error::hdiutil create failed after $attempt attempts" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (attempt $attempt); retrying in ${delay}s" >&2
+  sleep "$delay"
+done
 echo "$dmg"

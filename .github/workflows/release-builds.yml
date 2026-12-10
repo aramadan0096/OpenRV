@@ -69,7 +69,6 @@ jobs:
     timeout-minutes: 360
     env:
       SCCACHE_GHA_ENABLED: false
-      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -93,6 +92,8 @@ jobs:
 
       - name: Package zip
         shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: python .github/release/package_windows.py --install-dir _install --version "$env:VERSION" --out dist --crt-root "$env:VCToolsRedistDir"
 
       - name: Upload package
@@ -115,14 +116,14 @@ jobs:
             arch: arm64
           - os: macos-15-intel
             arch: x86_64
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      ARCH: ${{ matrix.arch }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           submodules: recursive
+          # The build action's paths-filter diffs HEAD~1..HEAD on dispatch runs; at depth 1 every
+          # file looks changed, which disables the dependency cache.
+          fetch-depth: 2
 
       - name: Apply build-time patches
         run: python3 .github/release/apply_patches.py .github/release/patches
@@ -167,6 +168,8 @@ jobs:
         id: verify
         if: always()
         continue-on-error: true
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           args=(--app _install/RV.app --fallback-app _build/stage/app/RV.app --arch "$ARCH"
                 --max-minos "$MACOS_MIN_VERSION" --workspace "$GITHUB_WORKSPACE" --report verify-report.txt)
@@ -177,6 +180,9 @@ jobs:
 
       - name: Package dmg
         if: steps.build.outcome == 'success'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
         run: bash .github/release/package-macos.sh _install/RV.app "$VERSION" "$ARCH" dist
 
       - name: Upload package
@@ -198,6 +204,7 @@ jobs:
       - name: Fail on build or gate failure
         if: always()
         env:
+          ARCH: ${{ matrix.arch }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
@@ -213,7 +220,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [prepare, windows, macos]
-    if: startsWith(github.ref, 'refs/tags/studio-v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/studio-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -240,6 +247,7 @@ jobs:
           --version "$VERSION" --upstream-version "$UPSTREAM_VERSION"
           --upstream-branch "$UPSTREAM_BRANCH" --sha "$GITHUB_SHA"
           --patch-dir .github/release/patches --out notes.md
+          --bigsur-floor "$BIGSUR_FLOOR"
 
       - name: Create or update the release
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
@@ -251,4 +259,4 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           draft: false
-          prerelease: false
+          prerelease: ${{ env.BIGSUR_FLOOR != 'true' }}

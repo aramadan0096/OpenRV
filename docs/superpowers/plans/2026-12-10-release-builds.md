@@ -231,7 +231,7 @@ def test_find_real_brew_skips_self(tmp_path):
   - `iter_macho(app: Path) -> Iterator[Path]`: `os.walk(followlinks=False)`; skip symlinks; yield files where `is_macho` is true.
   - `archs_ok(lipo_archs_output: str, arch: str) -> bool`
   - `python_load_offenses(dyld_output: str, forbidden: list[str]) -> list[str]`: parses `DYLD_PRINT_LIBRARIES` lines (`dyld[pid]: <path>` and the older `dyld: loaded: <path>`) and flags paths under `forbidden`.
-  - `find_bundled_python(app: Path) -> Path | None`: the first regular, non-symlink file matching `Contents/**/bin/python3` (sorted, so the result is deterministic).
+  - `find_bundled_python(app: Path) -> Path | None`: `Contents/MacOS/python3`, else `Contents/MacOS/python3.N` (OpenRV stages Python's `bin/` into `RV_STAGE_BIN_DIR`). A symlink counts only if it resolves inside the app. (Corrected after the final review.)
   - `resolve_app(primary: Path, fallback: Path) -> Path | None`
   - CLI `python verify_macos.py --app _install/RV.app --fallback-app _build/stage/app/RV.app --arch {arm64,x86_64} --max-minos 11.0 --workspace "$GITHUB_WORKSPACE" --report verify-report.txt [--report-only]`.
     - It runs `otool -arch all -l`, `lipo -archs` and the bundled-python import check: `python3 -c "import lzma, readline, tkinter, ssl, sqlite3"` with `DYLD_PRINT_LIBRARIES=1`, capturing stderr.
