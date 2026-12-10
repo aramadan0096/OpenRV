@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""brew shim for the Big Sur release build.
+
+OpenRV's src/build/make_python.py asks `brew --prefix <formula>` for readline, tcl-tk@8,
+xz and python-tk, and links against Homebrew's copies, which target the runner's macOS.
+This shim answers those four queries with $BIGSUR_DEPS_PREFIX (static libraries built for
+macOS 11 by build-bigsur-deps.sh) and passes every other command to the real brew.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+MAPPED = ("readline", "tcl-tk@8", "xz", "python-tk")
+
+
+def route(argv: list[str], prefix: str | None) -> str | None:
+    if prefix and len(argv) == 2 and argv[0] == "--prefix" and argv[1] in MAPPED:
+        return prefix
+    return None
+
+
+def find_real_brew(path_env: str, self_dir: str) -> str:
+    own = os.path.normcase(os.path.realpath(self_dir))
+    for d in path_env.split(os.pathsep):
+        if not d or os.path.normcase(os.path.realpath(d)) == own:
+            continue
+        candidate = os.path.join(d, "brew")
+        if os.path.isfile(candidate) and (os.name == "nt" or os.access(candidate, os.X_OK)):
+            return candidate
+    raise FileNotFoundError("real brew not found on PATH")
+
+
+if __name__ == "__main__":
+    answer = route(sys.argv[1:], os.environ.get("BIGSUR_DEPS_PREFIX"))
+    if answer is not None:
+        print(answer)
+        sys.exit(0)
+    real = find_real_brew(os.environ.get("PATH", ""), os.path.dirname(os.path.abspath(__file__)))
+    os.execv(real, [real] + sys.argv[1:])
