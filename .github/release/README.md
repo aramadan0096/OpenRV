@@ -162,8 +162,10 @@ anyway.
 - Qt 6.5 LTS support ended on 2026-03-30, so it gets no more upstream security fixes.
 - Tkinter imports inside RV's Python, but can't open windows (the Tcl/Tk script libraries aren't
   shipped).
-- Build durations: Windows takes about 2 h 25 min. It has no dependency cache, so every run is a
-  full build. macOS durations are still to be recorded after the first stage-1 run.
+- Build durations (full builds, no dependency cache, run of 2026-12-11): Windows 1 h 35 min to
+  2 h 25 min (it has no dependency cache, so every run is a full build), macOS arm64 about
+  1 h 15 min, macOS x86_64 about 4 h 15 min. macOS runs with a warm dependency cache should be
+  shorter; that is not yet measured.
 - Apple's ProRes SDK path is untested until the `PRORES_SDK_URL` secret is added.
 
 ## Local development
