@@ -128,3 +128,21 @@ def test_bigsur_deps_cache_key_and_save_on_failure():
     assert save["with"]["key"] == key
     assert "always()" in save["if"] and steps.index(save) > steps.index(
         next(s for s in steps if s.get("id") == "build"))
+
+
+def test_build_jobs_use_release_options():
+    for job in ("windows", "macos"):
+        assert WF["jobs"][job]["env"]["RV_CMAKE_INITIAL_CACHE"] == \
+            "${{ github.workspace }}/.github/release/release-options.cmake", job
+
+
+def test_prores_sdk_secret_only_reaches_the_fetch_step():
+    steps = _steps("windows")
+    fetch = next(s for s in steps if "fetch-prores-sdk.sh" in s.get("run", ""))
+    assert fetch["env"]["PRORES_SDK_URL"] == "${{ secrets.PRORES_SDK_URL }}"
+    assert fetch["env"]["PRORES_SDK_VERSION"] == "${{ vars.PRORES_SDK_VERSION }}"
+    patches = next(s for s in steps if "apply_patches.py" in s.get("run", ""))
+    build = next(s for s in steps if s.get("uses") == "./.github/actions/build-windows")
+    assert steps.index(patches) < steps.index(fetch) < steps.index(build)
+    raw = (ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8")
+    assert raw.count("secrets.") == 1

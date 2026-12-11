@@ -306,3 +306,16 @@ build takes hours, so batch fixes per run.
 - Python's helper libraries are linked statically.
 - Windows packages bundle the VC++ runtime.
 - A cold build over 6 hours is a stop-and-ask point, not something the builder works around alone.
+
+## Amendment 2026-12-11: codecs
+
+Decided by the user after the first Windows build:
+
+- All three packages turn on every FFmpeg codec upstream keeps off by default (all decoders and
+  encoders in `cmake/dependencies/ffmpeg.cmake`'s non-free lists). The list lives in
+  `.github/release/release-options.cmake`, loaded as CMake's initial cache through build-time
+  patch 0002, which also adds that file's hash to the macOS dependency cache key.
+- Apple's ProRes SDK is used on Windows when the `PRORES_SDK_URL` secret exists (the user is
+  requesting the SDK from Apple). Until then, Windows uses FFmpeg's own ProRes decoder. Macs use
+  FFmpeg, with VideoToolbox on Apple Silicon.
+- Releases stay public. The studio has accepted the licensing responsibility.

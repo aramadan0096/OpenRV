@@ -71,6 +71,8 @@ jobs:
     timeout-minutes: 360
     env:
       SCCACHE_GHA_ENABLED: false
+      # Codec settings and optional ProRes SDK; loaded by the build action through patch 0002.
+      RV_CMAKE_INITIAL_CACHE: ${{ github.workspace }}/.github/release/release-options.cmake
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -80,6 +82,15 @@ jobs:
       - name: Apply build-time patches
         shell: bash
         run: python .github/release/apply_patches.py .github/release/patches
+
+      - name: Fetch Apple ProRes SDK
+        # Skipped (with a notice) until the PRORES_SDK_URL secret exists. The secret is set
+        # only on this step, so it never reaches the build's environment.
+        shell: bash
+        env:
+          PRORES_SDK_URL: ${{ secrets.PRORES_SDK_URL }}
+          PRORES_SDK_VERSION: ${{ vars.PRORES_SDK_VERSION }}
+        run: bash .github/release/fetch-prores-sdk.sh "$RUNNER_TEMP/prores-sdk"
 
       - name: Build OpenRV
         uses: ./.github/actions/build-windows
@@ -118,6 +129,9 @@ jobs:
             arch: arm64
           - os: macos-15-intel
             arch: x86_64
+    env:
+      # Codec settings; loaded by the build action through patch 0002.
+      RV_CMAKE_INITIAL_CACHE: ${{ github.workspace }}/.github/release/release-options.cmake
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

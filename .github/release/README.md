@@ -63,6 +63,9 @@ change:
 - `MACOS_MIN_VERSION` or `BIGSUR_FLOOR` in the workflow;
 - upstream `cmake/dependencies/*`, after a rebase.
 
+`.github/release/release-options.cmake` is the exception: patch 0002 adds its hash to the key,
+so changing the codec list starts a fresh cache by itself.
+
 ```sh
 gh cache list -R <owner>/<fork> --key macos-
 gh cache delete <key> -R <owner>/<fork>    # each macos-<arch>-CY2025-<hash>-dependencies key
@@ -95,6 +98,29 @@ When upstream opens a new release line (e.g. `RB-4.2.X-…`):
 
 A line on the CY2026 platform or later (Qt 6.8+) can't support Big Sur.
 
+## Codecs
+
+Every FFmpeg codec upstream turns off by default is turned on, on all three packages. That is
+the decoders for AAC, AC-3/E-AC-3, Bink, DNxHD, DV, ProRes and ProRes RAW, QuickTime RLE and
+VP9, plus the encoders for AAC, DNxHD, DV, ProRes and QuickTime RLE. The list lives in
+`.github/release/release-options.cmake`, which the build actions load as CMake's initial cache
+(patch 0002). If upstream adds a codec to its default-off list, the prepare job's tests fail
+until the codec is added here. The studio decided on 2026-12-11 to ship these in its public
+releases. Upstream's legal notice is in `docs/build_system/config_common_build.md`.
+
+**ProRes:** Macs decode ProRes with FFmpeg, through VideoToolbox on Apple Silicon. Windows uses
+FFmpeg's own ProRes decoder until Apple's ProRes SDK is added. To add the SDK:
+
+1. Get the Windows SDK zip from Apple (email prores@apple.com).
+2. Host it at a **direct download link** that only the studio knows: one that returns the zip
+   itself, not a sign-in page. Never commit the zip, because this fork is public.
+3. In the fork, go to Settings › Secrets and variables › Actions:
+   - add the secret `PRORES_SDK_URL` with that link;
+   - optionally add the variable `PRORES_SDK_VERSION`, set to the SDK's version from Apple's file
+     name (e.g. `15B54`).
+4. Run the workflow. The Windows job's "Fetch Apple ProRes SDK" step should say it downloaded the
+   SDK. Without the secret, the step only posts a notice.
+
 ## Installing (for artists)
 
 **macOS:** open the `.dmg` and drag RV to Applications. The app is ad-hoc signed, so the first
@@ -117,7 +143,9 @@ anyway.
 - Qt 6.5 LTS support ended on 2026-03-30, so it gets no more upstream security fixes.
 - Tkinter imports inside RV's Python, but can't open windows (the Tcl/Tk script libraries aren't
   shipped).
-- Build durations (cold cache): to be recorded after the first stage-1 run.
+- Build durations: Windows takes about 2 h 25 min. It has no dependency cache, so every run is a
+  full build. macOS durations are still to be recorded after the first stage-1 run.
+- Apple's ProRes SDK path is untested until the `PRORES_SDK_URL` secret is added.
 
 ## Local development
 

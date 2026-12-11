@@ -47,3 +47,50 @@ def test_windows_action_does_not_install_cmcldeps(tmp_path):
         ROOT / ".github/actions/build-windows/action.yml").read_text(encoding="utf-8")
     assert "mingw-w64-x86_64-cmake-cmcldeps" not in text
     assert "mingw-w64-x86_64-cmake\n" in text
+
+
+def _configure_args(tree: Path, action: str, tmp_path: Path, **env_extra) -> list:
+    """Runs the patched 'Configure OpenRV' step with a stub cmake that records its arguments."""
+    import os
+
+    import yaml
+
+    doc = yaml.safe_load((tree / f".github/actions/{action}/action.yml").read_text(encoding="utf-8"))
+    run = next(s["run"] for s in doc["runs"]["steps"] if s.get("name") == "Configure OpenRV")
+    run = re.sub(r"\$\{\{[^}]*\}\}", "X", run)
+    stub = tmp_path / "stub"
+    stub.mkdir(exist_ok=True)
+    log = tmp_path / "args.log"
+    (stub / "cmake").write_bytes(b'#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$ARGS_LOG"\n')
+    (stub / "which").write_bytes(b"#!/usr/bin/env bash\ntrue\n")
+    log.write_text("")
+    env = {k: v for k, v in os.environ.items() if k != "RV_CMAKE_INITIAL_CACHE"}
+    env.update(env_extra, ARGS_LOG=str(log), PATH=os.pathsep.join([str(stub), env["PATH"]]))
+    subprocess.run([shutil.which("bash"), "-c", run], check=True, env=env)
+    return log.read_text().splitlines()
+
+
+def test_configure_uses_release_initial_cache_when_set(tmp_path):
+    """The release workflow sets RV_CMAKE_INITIAL_CACHE to release-options.cmake (codecs, ProRes SDK)."""
+    tree = _patched_tree(tmp_path)
+    for action in ("build-windows", "build-macos"):
+        args = _configure_args(tree, action, tmp_path, RV_CMAKE_INITIAL_CACHE="/w/release options.cmake")
+        assert "-C" in args and args[args.index("-C") + 1] == "/w/release options.cmake", (action, args)
+
+
+def test_configure_unchanged_without_initial_cache(tmp_path):
+    tree = _patched_tree(tmp_path)
+    for action in ("build-windows", "build-macos"):
+        assert "-C" not in _configure_args(tree, action, tmp_path), action
+
+
+def test_macos_deps_cache_key_tracks_release_options(tmp_path):
+    """FFmpeg is cached with the other deps: changing the codec list must not reuse a stale FFmpeg."""
+    import yaml
+
+    tree = _patched_tree(tmp_path)
+    doc = yaml.safe_load((tree / ".github/actions/build-macos/action.yml").read_text(encoding="utf-8"))
+    keys = [s["with"]["key"] for s in doc["runs"]["steps"]
+            if s.get("uses", "").startswith(("actions/cache/restore@", "actions/cache/save@"))]
+    assert len(keys) == 2 and keys[0] == keys[1]
+    assert ".github/release/release-options.cmake" in keys[0] and "CYCOMMON.cmake" in keys[0]

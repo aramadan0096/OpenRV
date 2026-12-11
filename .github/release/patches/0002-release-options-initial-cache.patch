@@ -1,0 +1,50 @@
+Why: the studio ships every FFmpeg codec upstream disables by default, plus Apple's ProRes SDK
+on Windows when available (decided 2026-12-11). Upstream's build actions pass a fixed set of
+-D flags, so this lets the release workflow add an initial cache file:
+  cmake ... -C "$RV_CMAKE_INITIAL_CACHE"   (only when RV_CMAKE_INITIAL_CACHE is set)
+The release workflow points it at .github/release/release-options.cmake. The macOS dependency
+cache key also hashes that file, so changing the codec list rebuilds FFmpeg instead of reusing
+a cached one built without the codecs. Upstream CI never sets the variable: no behaviour change.
+Keep while the studio builds with non-default codec settings.
+
+diff --git a/.github/actions/build-macos/action.yml b/.github/actions/build-macos/action.yml
+index d6d639e1..f5d802f4 100644
+--- a/.github/actions/build-macos/action.yml
++++ b/.github/actions/build-macos/action.yml
+@@ -145,7 +145,7 @@ runs:
+           ./_build/RV_DEPS_*
+           ./_build/cmake/dependencies
+           ./_build/_deps
+-        key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake') }}-dependencies
++        key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake', '.github/release/release-options.cmake') }}-dependencies
+ 
+     # Uncomment to persist ccache in Actions cache (uses repo 10GB limit).
+     # - name: Setup ccache
+@@ -163,7 +163,7 @@ runs:
+       run: |
+         which cmake
+         cmake --version
+-        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }}
++        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }} ${RV_CMAKE_INITIAL_CACHE:+-C "$RV_CMAKE_INITIAL_CACHE"}
+       shell: bash
+ 
+     - name: Build OpenRV dependencies
+@@ -194,4 +194,4 @@ runs:
+           ./_build/RV_DEPS_*
+           ./_build/cmake/dependencies
+           ./_build/_deps
+-        key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake') }}-dependencies
++        key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake', '.github/release/release-options.cmake') }}-dependencies
+diff --git a/.github/actions/build-windows/action.yml b/.github/actions/build-windows/action.yml
+index 8f073149..b690af58 100644
+--- a/.github/actions/build-windows/action.yml
++++ b/.github/actions/build-windows/action.yml
+@@ -179,7 +179,7 @@ runs:
+       run: |
+         cmake --version
+         export QT_HOME=c:/Qt/${{ inputs.qt-version }}/${{ inputs.qt-arch }}
+-        cmake -B _build -G "Visual Studio 17 2022" -A x64 -DRV_DEPS_WIN_PERL_ROOT=c:/Strawberry/perl/bin -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }}
++        cmake -B _build -G "Visual Studio 17 2022" -A x64 -DRV_DEPS_WIN_PERL_ROOT=c:/Strawberry/perl/bin -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }} ${RV_CMAKE_INITIAL_CACHE:+-C "$RV_CMAKE_INITIAL_CACHE"}
+       shell: msys2 {0}
+ 
+     - name: Build OpenRV dependencies
