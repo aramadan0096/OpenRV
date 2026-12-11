@@ -63,6 +63,8 @@ def _configure_args(tree: Path, action: str, tmp_path: Path, **env_extra) -> lis
     log = tmp_path / "args.log"
     (stub / "cmake").write_bytes(b'#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$ARGS_LOG"\n')
     (stub / "which").write_bytes(b"#!/usr/bin/env bash\ntrue\n")
+    for tool in ("cmake", "which"):
+        (stub / tool).chmod(0o755)  # Linux skips non-executable files on PATH and runs the real cmake
     log.write_text("")
     env = {k: v for k, v in os.environ.items() if k != "RV_CMAKE_INITIAL_CACHE"}
     env.update(env_extra, ARGS_LOG=str(log), PATH=os.pathsep.join([str(stub), env["PATH"]]))
