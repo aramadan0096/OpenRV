@@ -1,0 +1,22 @@
+Why: FFmpeg's configure has vp9_decoder_select="... vp9_parser ...", and a decoder whose
+selected component is disabled is dropped without an error. Upstream always passes
+--disable-parser=vp9, so listing vp9 in RV_FFMPEG_NON_FREE_DECODERS_TO_ENABLE builds an FFmpeg
+without VP9. This keeps the parser when the vp9 decoder is enabled; upstream's default (vp9
+off) is unchanged. Needed since the codec change of 2026-12-11.
+
+diff --git a/cmake/dependencies/ffmpeg.cmake b/cmake/dependencies/ffmpeg.cmake
+index 79ceaca3..52fd04d4 100644
+--- a/cmake/dependencies/ffmpeg.cmake
++++ b/cmake/dependencies/ffmpeg.cmake
+@@ -279,7 +279,10 @@ IF(NOT RV_FFMPEG_CONFIG_OPTIONS)
+     ENDIF()
+   ENDFOREACH()
+ 
+-  LIST(APPEND _disabled_parsers "--disable-parser=vp9")
++  # FFmpeg's vp9 decoder selects the vp9 parser; disabling the parser silently drops the decoder.
++  IF(NOT "vp9" IN_LIST RV_FFMPEG_NON_FREE_DECODERS_TO_ENABLE)
++    LIST(APPEND _disabled_parsers "--disable-parser=vp9")
++  ENDIF()
+ 
+   LIST(APPEND _disabled_filters "--disable-filter=geq")
+ 

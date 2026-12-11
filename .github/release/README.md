@@ -58,13 +58,13 @@ The macOS dependency cache key covers only the architecture, the VFX platform an
 existing key is never overwritten. **Delete the macOS dependency caches** whenever any of these
 change:
 
-- a build-time patch (`.github/release/patches/`);
 - `.github/release/build-bigsur-deps.sh`;
 - `MACOS_MIN_VERSION` or `BIGSUR_FLOOR` in the workflow;
 - upstream `cmake/dependencies/*`, after a rebase.
 
-`.github/release/release-options.cmake` is the exception: patch 0002 adds its hash to the key,
-so changing the codec list starts a fresh cache by itself.
+Build-time patches (`.github/release/patches/`) and `.github/release/release-options.cmake`
+need no manual step: patch 0002 adds their hashes to the key, so changing either starts a fresh
+cache by itself.
 
 ```sh
 gh cache list -R <owner>/<fork> --key macos-
@@ -100,15 +100,24 @@ A line on the CY2026 platform or later (Qt 6.8+) can't support Big Sur.
 
 ## Codecs
 
-Every FFmpeg codec upstream turns off by default is turned on, on all three packages. That is
-the decoders for AAC, AC-3/E-AC-3, Bink, DNxHD, DV, ProRes and ProRes RAW, QuickTime RLE and
-VP9, plus the encoders for AAC, DNxHD, DV, ProRes and QuickTime RLE. The list lives in
-`.github/release/release-options.cmake`, which the build actions load as CMake's initial cache
-(patch 0002). If upstream adds a codec to its default-off list, the prepare job's tests fail
-until the codec is added here. The studio decided on 2026-12-11 to ship these in its public
+Every FFmpeg codec upstream turns off by default is turned on, on all three packages. That
+includes the decoders for AAC, AC-3/E-AC-3, Bink, DNxHD, DV, HEVC/H.265, MPEG-2, ProRes and
+ProRes RAW, QuickTime RLE, Sorenson (SVQ1/3) and VP9, and the encoders for AAC, DNxHD, DV,
+ProRes and QuickTime RLE. Upstream switches codecs off in two places, and both are handled:
+
+- FFmpeg's build flags. The list lives in `.github/release/release-options.cmake`, which the
+  build actions load as CMake's initial cache (patch 0002). Patch 0003 keeps FFmpeg's VP9 parser,
+  without which FFmpeg silently leaves out the VP9 decoder.
+- RV's runtime block list in `src/lib/image/mio_ffmpeg/init.cpp` (HEVC, MPEG-2, SVQ, the ProRes
+  variants). It reads the same decoder list.
+
+If upstream adds a codec to either list, the prepare job's tests fail until the codec is added to
+`release-options.cmake`. After each build, the "Check FFmpeg codecs" step reads the FFmpeg that
+was actually built and fails the job if a codec is missing. The studio decided on 2026-12-11 to ship these in its public
 releases. Upstream's legal notice is in `docs/build_system/config_common_build.md`.
 
-**ProRes:** Macs decode ProRes with FFmpeg, through VideoToolbox on Apple Silicon. Windows uses
+**ProRes:** Apple Silicon Macs decode ProRes through VideoToolbox. Intel Macs use FFmpeg's
+software decoder (upstream turns VideoToolbox off on Intel). Windows uses
 FFmpeg's own ProRes decoder until Apple's ProRes SDK is added. To add the SDK:
 
 1. Get the Windows SDK zip from Apple (email prores@apple.com).

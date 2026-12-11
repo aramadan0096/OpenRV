@@ -103,6 +103,11 @@ jobs:
           msvc-component: "14.40.17.10.x86.x64"
           msvc-compiler: "14.40.33807"
 
+      - name: Check FFmpeg codecs
+        # FFmpeg drops a codec silently when something it needs is off; fail loudly instead.
+        shell: bash
+        run: python .github/release/check_ffmpeg_codecs.py --build-dir _build
+
       - name: Package zip
         shell: pwsh
         env:
@@ -180,6 +185,12 @@ jobs:
           cmake-version: "3.31.6"
           vfx-platform: CY2025
           skip_deps_cache: ${{ inputs.skip_deps_cache || 'false' }}
+
+      - name: Check FFmpeg codecs
+        # FFmpeg drops a codec silently when something it needs is off; fail loudly instead.
+        if: steps.build.outcome == 'success'
+        shell: bash
+        run: python .github/release/check_ffmpeg_codecs.py --build-dir _build
 
       - name: Save Big Sur Python deps
         # Saved even when the OpenRV build fails, so stage-2 iterations don't rebuild them.

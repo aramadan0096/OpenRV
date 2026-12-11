@@ -146,3 +146,14 @@ def test_prores_sdk_secret_only_reaches_the_fetch_step():
     assert steps.index(patches) < steps.index(fetch) < steps.index(build)
     raw = (ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8")
     assert raw.count("secrets.") == 1
+
+
+def test_build_jobs_check_ffmpeg_codecs_after_build():
+    for job, build_ref in (("windows", "./.github/actions/build-windows"), ("macos", "./.github/actions/build-macos")):
+        steps = _steps(job)
+        check = next(s for s in steps if "check_ffmpeg_codecs.py" in s.get("run", ""))
+        build = next(s for s in steps if s.get("uses") == build_ref)
+        assert steps.index(build) < steps.index(check), job
+        assert "--build-dir _build" in check["run"]
+    mac_check = next(s for s in _steps("macos") if "check_ffmpeg_codecs.py" in s.get("run", ""))
+    assert "steps.build.outcome == 'success'" in mac_check["if"]

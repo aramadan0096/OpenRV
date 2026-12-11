@@ -311,11 +311,14 @@ build takes hours, so batch fixes per run.
 
 Decided by the user after the first Windows build:
 
-- All three packages turn on every FFmpeg codec upstream keeps off by default (all decoders and
-  encoders in `cmake/dependencies/ffmpeg.cmake`'s non-free lists). The list lives in
+- All three packages turn on every FFmpeg codec upstream keeps off by default. That covers the
+  non-free lists in `cmake/dependencies/ffmpeg.cmake` and RV's runtime block list in
+  `src/lib/image/mio_ffmpeg/init.cpp` (HEVC, MPEG-2, SVQ, ProRes variants). The list lives in
   `.github/release/release-options.cmake`, loaded as CMake's initial cache through build-time
-  patch 0002, which also adds that file's hash to the macOS dependency cache key.
+  patch 0002, which also adds that file's and the patches' hashes to the macOS dependency cache
+  key. Patch 0003 keeps FFmpeg's VP9 parser, without which the VP9 decoder is silently dropped.
+  A post-build step (`check_ffmpeg_codecs.py`) fails the job if the built FFmpeg lacks a codec.
 - Apple's ProRes SDK is used on Windows when the `PRORES_SDK_URL` secret exists (the user is
-  requesting the SDK from Apple). Until then, Windows uses FFmpeg's own ProRes decoder. Macs use
-  FFmpeg, with VideoToolbox on Apple Silicon.
+  requesting the SDK from Apple). Until then, Windows uses FFmpeg's own ProRes decoder. Apple Silicon
+  Macs use VideoToolbox; Intel Macs use FFmpeg's software decoder.
 - Releases stay public. The studio has accepted the licensing responsibility.

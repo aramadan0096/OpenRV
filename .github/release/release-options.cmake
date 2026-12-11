@@ -1,14 +1,19 @@
 # Initial CMake cache for studio release builds, passed to "cmake -C" by the build actions
 # (see patches/0002) through the workflow's RV_CMAKE_INITIAL_CACHE.
 #
-# Turns on every FFmpeg codec upstream's cmake/dependencies/ffmpeg.cmake disables by default.
+# Turns on every FFmpeg codec upstream turns off by default, in both places it does so:
+#  - cmake/dependencies/ffmpeg.cmake passes --disable-decoder/--disable-encoder to FFmpeg;
+#  - src/lib/image/mio_ffmpeg/init.cpp refuses some codecs at runtime (hevc, mpeg2video, svq1/3,
+#    prores variants) unless they are named in the decoder list below.
+# Patch 0003 keeps FFmpeg's vp9 parser, without which FFmpeg silently drops the vp9 decoder.
 # The studio decided (2026-12-11) to ship these in its public releases; see README "Codecs".
-# tests/test_release_options.py fails if upstream adds a codec that is missing here.
+# tests/test_release_options.py fails if upstream adds a codec that is missing here, and the
+# workflow's check_ffmpeg_codecs.py step fails if the built FFmpeg lacks one.
 #
 # Changing this file changes the macOS dependency cache key, so FFmpeg is rebuilt.
 
 SET(RV_FFMPEG_NON_FREE_DECODERS_TO_ENABLE
-    "aac;aac_at;aac_fixed;aac_latm;ac3;ac3_fixed;eac3;bink;binkaudio_dct;binkaudio_rdft;dnxhd;dvvideo;prores;prores_raw;qtrle;vp9;vp9_cuvid;vp9_mediacodec;vp9_qsv;vp9_rkmpp;vp9_v4l2m2m"
+    "aac;aac_at;aac_fixed;aac_latm;ac3;ac3_fixed;eac3;bink;binkaudio_dct;binkaudio_rdft;dnxhd;dvvideo;prores;prores_raw;qtrle;vp9;vp9_cuvid;vp9_mediacodec;vp9_qsv;vp9_rkmpp;vp9_v4l2m2m;hevc;mpeg2video;prores_aw;prores_ks;prores_lgpl;svq1;svq3"
     CACHE STRING "Non-free FFmpeg decoders to enable"
 )
 

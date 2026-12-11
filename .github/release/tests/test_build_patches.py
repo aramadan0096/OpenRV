@@ -94,3 +94,47 @@ def test_macos_deps_cache_key_tracks_release_options(tmp_path):
             if s.get("uses", "").startswith(("actions/cache/restore@", "actions/cache/save@"))]
     assert len(keys) == 2 and keys[0] == keys[1]
     assert ".github/release/release-options.cmake" in keys[0] and "CYCOMMON.cmake" in keys[0]
+    # A patch can change how a dependency is built (0003 changes FFmpeg's configure flags).
+    assert ".github/release/patches/*.patch" in keys[0]
+
+
+def _ffmpeg_config_options(tree: Path, tmp_path: Path, with_release_options: bool) -> list:
+    """Evaluates the patched ffmpeg.cmake codec block in CMake script mode, as an FFmpeg 8 build."""
+    import os
+    import sys
+
+    cmake = shutil.which("cmake", path=os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]]))
+    if cmake is None:
+        import pytest
+        pytest.skip("cmake not available")
+    text = (tree / "cmake/dependencies/ffmpeg.cmake").read_text(encoding="utf-8")
+    start = text.index("IF(NOT RV_FFMPEG_CONFIG_OPTIONS)")
+    end = text.index("\nENDIF()", start) + len("\nENDIF()")
+    probe = tmp_path / "probe.cmake"
+    pre = f'include("{(ROOT / ".github/release/release-options.cmake").as_posix()}")\n' if with_release_options else ""
+    probe.write_text("cmake_minimum_required(VERSION 3.16)\n" + pre + "set(RV_FFMPEG_8 ON)\n" + text[start:end] + '\nmessage("${RV_FFMPEG_CONFIG_OPTIONS}")\n')
+    res = subprocess.run([cmake, "-P", str(probe)], check=True, capture_output=True, text=True,
+                         env={k: v for k, v in os.environ.items() if k != "RV_PRORES_SDK_ZIP"})
+    return res.stderr.strip().split(";")
+
+
+def test_release_options_leave_no_codec_disabled(tmp_path):
+    """FFmpeg's vp9 decoder selects vp9_parser; upstream's unconditional --disable-parser=vp9 drops it."""
+    opts = _ffmpeg_config_options(_patched_tree_with(tmp_path, "cmake/dependencies/ffmpeg.cmake"), tmp_path, True)
+    assert not [o for o in opts if o.startswith(("--disable-decoder=", "--disable-encoder="))], opts
+    assert "--disable-parser=vp9" not in opts
+
+
+def test_upstream_default_still_disables_vp9_parser(tmp_path):
+    opts = _ffmpeg_config_options(_patched_tree_with(tmp_path, "cmake/dependencies/ffmpeg.cmake"), tmp_path, False)
+    assert "--disable-parser=vp9" in opts and "--disable-decoder=prores" in opts
+
+
+def _patched_tree_with(tmp_path: Path, rel: str) -> Path:
+    """The patched tree, with the upstream copy of `rel` when no patch touches it."""
+    tree = _patched_tree(tmp_path)
+    dest = tree / rel
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((ROOT / rel).read_bytes())
+    return tree
