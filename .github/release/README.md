@@ -147,6 +147,10 @@ anyway.
 - Big Sur (macOS 11) is below upstream OpenRV's supported floor (macOS 13). It works only
   because of this workflow's macOS 11 deployment target and verify gate, plus testing on real
   hardware.
+- The floor needs `BIGSUR_FLOOR: 'true'`. Builds made with it off need the runner's macOS (15).
+  With it on, patch 0004 unlinks Homebrew's gettext, gdbm, zstd and xz, so FFmpeg is built without
+  lzma, Boost.Iostreams without zstd, and Python without `dbm.gnu`. The macOS packages also leave
+  out Qt's ODBC and PostgreSQL SQL drivers.
 - `macos-15-intel` is GitHub's last Intel runner, supported until about August 2027. After that,
   the Intel package needs a self-hosted Intel Mac.
 - Qt 6.5 LTS support ended on 2026-03-30, so it gets no more upstream security fixes.

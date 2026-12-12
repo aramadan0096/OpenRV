@@ -140,3 +140,16 @@ def _patched_tree_with(tmp_path: Path, rel: str) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((ROOT / rel).read_bytes())
     return tree
+
+
+def test_macos_action_unlinks_homebrew_libs_only_under_floor(tmp_path):
+    """Intel runners search /usr/local by default; the Big Sur floor needs these Homebrew libs hidden."""
+    import yaml
+
+    tree = _patched_tree(tmp_path)
+    doc = yaml.safe_load((tree / ".github/actions/build-macos/action.yml").read_text(encoding="utf-8"))
+    run = next(s["run"] for s in doc["runs"]["steps"] if s.get("name") == "Install Homebrew dependencies")
+    unlink = run.index('brew unlink "$formula"')
+    assert run.index("brew install") < unlink
+    assert 'if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]' in run[:unlink]
+    assert "for formula in gettext gdbm zstd xz" in run

@@ -157,3 +157,13 @@ def test_build_jobs_check_ffmpeg_codecs_after_build():
         assert "--build-dir _build" in check["run"]
     mac_check = next(s for s in _steps("macos") if "check_ffmpeg_codecs.py" in s.get("run", ""))
     assert "steps.build.outcome == 'success'" in mac_check["if"]
+
+
+def test_macos_drops_unused_sql_drivers_before_verify_and_package():
+    steps = _steps("macos")
+    drop = next(s for s in steps if s.get("name") == "Drop unused Qt SQL drivers")
+    assert drop["if"] == "always()"
+    assert "libqsqlodbc.dylib" in drop["run"] and "libqsqlpsql.dylib" in drop["run"]
+    verify = next(s for s in steps if s.get("id") == "verify")
+    package = next(s for s in steps if "package-macos.sh" in s.get("run", ""))
+    assert steps.index(drop) < steps.index(verify) < steps.index(package)

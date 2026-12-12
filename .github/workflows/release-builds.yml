@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # Stage 1: 'false' (pipeline only, verify gate report-only). Stage 2: 'true' (macOS 11 floor enforced).
-  BIGSUR_FLOOR: 'false'
+  BIGSUR_FLOOR: 'true'
   MACOS_MIN_VERSION: '11.0'
   UPSTREAM_BRANCH: RB-4.1.X-VFX2025
 
@@ -199,6 +199,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/bigsur-deps
           key: bigsur-deps-${{ matrix.arch }}-${{ env.MACOS_MIN_VERSION }}-${{ hashFiles('.github/release/build-bigsur-deps.sh', '.github/release/verify_macos.py') }}
+
+      - name: Drop unused Qt SQL drivers
+        # Qt's prebuilt ODBC/PostgreSQL drivers link the runner's libiodbc and Postgres.app; RV uses neither.
+        if: always()
+        run: |
+          for app in _install/RV.app _build/stage/app/RV.app; do
+            if [[ -d "$app" ]]; then
+              find "$app" -path '*/sqldrivers/*' \( -name 'libqsqlodbc.dylib' -o -name 'libqsqlpsql.dylib' \) -print -delete
+            fi
+          done
 
       - name: Verify app bundle
         id: verify
