@@ -7,6 +7,10 @@ Why: stage 2 (macOS 11 floor) on GitHub's Intel runner.
    - python and python-tk: the build uses setup-python's 3.11 and compiles its own CPython.
      Under the floor the brew shim answers `brew --prefix python-tk`. These pulled in
      python@3.15, openssl@4, tcl-tk 9 and a cmake upgrade (about 40 minutes).
+   - glew: RV builds its own GLEW; the formula's cmake build dependency forced a 31-minute
+     cmake upgrade.
+   - meson: dav1d needs it, but the formula pulled in python@3.15, openssl@4 and the cmake
+     upgrade (about 55 minutes). Meson is pure Python, so pip installs it instead.
 2. On Intel runners /usr/local is a default search path, so dependency builds linked Homebrew's
    gettext (libpython), gdbm (_dbm/_gdbm), zstd (boost_iostreams) and xz (FFmpeg). Those dylibs
    target the runner's macOS and are absent on artists' Macs, so RV's Python failed to load.
@@ -24,14 +28,17 @@ index 87bf02ae..91d40ca3 100644
            echo "Attempt $((retry_count + 1)) of $max_retries"
  
 -          if brew install --formula ninja readline sqlite3 xz zlib tcl-tk@8 python-tk autoconf automake libtool python yasm clang-format black meson nasm pkg-config glew ccache && \
-+          if brew install --formula ninja readline sqlite3 xz zlib tcl-tk@8 autoconf automake libtool yasm meson nasm pkg-config glew && \
++          if brew install --formula ninja readline sqlite3 xz zlib tcl-tk@8 autoconf automake libtool yasm nasm pkg-config && \
               brew install --formula icu4c; then
              echo "Homebrew dependencies installed successfully"
              break
-@@ -120,6 +120,16 @@ runs:
+@@ -120,6 +120,19 @@ runs:
            echo "Failed to install Homebrew dependencies after $max_retries attempts"
            exit 1
          fi
++
++        # Meson is pure Python; Homebrew's formula builds python@3.15 for it on Intel runners.
++        python3 -m pip install meson
 +
 +        # Studio Big Sur floor: hide Homebrew libraries built for the runner's macOS from the
 +        # default search path, so dependency builds stop linking them.

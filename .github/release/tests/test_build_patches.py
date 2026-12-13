@@ -155,8 +155,10 @@ def test_macos_action_unlinks_homebrew_libs_only_under_floor(tmp_path):
     assert "for formula in gettext gdbm zstd xz" in run
     # Formatters the build never uses; on Intel they compile llvm/rust from source for hours.
     install = next(ln for ln in run.splitlines() if "brew install --formula ninja" in ln).split()
-    for unused in ("black", "clang-format", "ccache", "python", "python-tk"):
+    for unused in ("black", "clang-format", "ccache", "python", "python-tk", "glew", "meson"):
         assert unused not in install, unused
+    # dav1d still needs meson; pip installs it without Homebrew building python@3.15 and cmake.
+    assert "python3 -m pip install meson" in run
 
 
 def test_breakpad_dump_syms_gets_the_deployment_target(tmp_path):

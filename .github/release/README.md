@@ -153,8 +153,8 @@ anyway.
   out Qt's ODBC and PostgreSQL SQL drivers.
 - Homebrew no longer has Intel bottles, so the Intel job compiles any formula it installs, and any
   outdated dependency of one, from source. Patch 0004 drops the formulae the build doesn't use
-  (`black`, `clang-format`, `ccache`, `python`, `python-tk`); with them, the brew step alone took
-  more than 5 hours. `HOMEBREW_NO_INSTALL_UPGRADE` doesn't help: it skips only formulae named on
+  (`black`, `clang-format`, `ccache`, `python`, `python-tk`, `glew`); with them, the brew step alone
+  took more than 5 hours. It installs `meson` with pip, because the formula pulls in python@3.15. `HOMEBREW_NO_INSTALL_UPGRADE` doesn't help: it skips only formulae named on
   the command line, not their dependencies.
 - Patch 0005 passes the deployment target to the `xcodebuild` that builds Breakpad's `dump_syms`.
 - `macos-15-intel` is GitHub's last Intel runner, supported until about August 2027. After that,
