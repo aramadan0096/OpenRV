@@ -1,15 +1,28 @@
-Why: stage 2 (macOS 11 floor). On Intel runners /usr/local is a default search path, so
-dependency builds linked Homebrew's gettext (libpython), gdbm (_dbm/_gdbm), zstd
-(boost_iostreams) and xz (FFmpeg). Those dylibs target the runner's macOS and are absent on
-artists' Macs, so RV's Python failed to load. When MACOSX_DEPLOYMENT_TARGET is set (only by the
-release workflow's floor step), this unlinks them after the action's brew install. Python still
-gets static xz/readline/Tcl/Tk from the brew shim; the rest build without them.
-Keep while the release ships a macOS 11 floor.
+Why: stage 2 (macOS 11 floor) on GitHub's Intel runner.
+1. Homebrew dropped Intel macOS bottles (Tier 3), so every formula the action installs is
+   compiled from source. black and clang-format are code formatters the build never uses, but
+   they pull in llvm, rust and z3, which took longer than the 6-hour job limit. Drop both.
+2. On Intel runners /usr/local is a default search path, so dependency builds linked Homebrew's
+   gettext (libpython), gdbm (_dbm/_gdbm), zstd (boost_iostreams) and xz (FFmpeg). Those dylibs
+   target the runner's macOS and are absent on artists' Macs, so RV's Python failed to load.
+   When MACOSX_DEPLOYMENT_TARGET is set (only by the release workflow's floor step), unlink them
+   after the brew install. Python still gets static xz/readline/Tcl/Tk from the brew shim; the
+   rest build without them.
+Keep while the release ships a macOS 11 floor from GitHub-hosted Intel runners.
 
 diff --git a/.github/actions/build-macos/action.yml b/.github/actions/build-macos/action.yml
-index 87bf02ae..6f73bdae 100644
+index 87bf02ae..1064e678 100644
 --- a/.github/actions/build-macos/action.yml
 +++ b/.github/actions/build-macos/action.yml
+@@ -103,7 +103,7 @@ runs:
+         until [ $retry_count -ge $max_retries ]; do
+           echo "Attempt $((retry_count + 1)) of $max_retries"
+ 
+-          if brew install --formula ninja readline sqlite3 xz zlib tcl-tk@8 python-tk autoconf automake libtool python yasm clang-format black meson nasm pkg-config glew ccache && \
++          if brew install --formula ninja readline sqlite3 xz zlib tcl-tk@8 python-tk autoconf automake libtool python yasm meson nasm pkg-config glew ccache && \
+              brew install --formula icu4c; then
+             echo "Homebrew dependencies installed successfully"
+             break
 @@ -120,6 +120,16 @@ runs:
            echo "Failed to install Homebrew dependencies after $max_retries attempts"
            exit 1

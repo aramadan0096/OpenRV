@@ -153,3 +153,5 @@ def test_macos_action_unlinks_homebrew_libs_only_under_floor(tmp_path):
     assert run.index("brew install") < unlink
     assert 'if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]' in run[:unlink]
     assert "for formula in gettext gdbm zstd xz" in run
+    # Formatters the build never uses; on Intel they compile llvm/rust from source for hours.
+    assert " black " not in run and "clang-format" not in run
