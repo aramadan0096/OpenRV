@@ -14,3 +14,14 @@ def test_tk_link_flags_come_from_tk_and_are_link_tested():
     assert "tkConfig.sh" in SCRIPT and "$TK_LIBS" in SCRIPT
     assert "-framework Cocoa" not in SCRIPT
     assert "Tk_Init" in SCRIPT and "pkg-config --libs tcl tk" in SCRIPT
+
+
+def test_pc_fold_keeps_an_empty_libs_private_on_its_line():
+    """tk.pc has an empty Libs.private; \\s* matched the newline and folded "Cflags: ..." into Libs."""
+    import re
+
+    body = SCRIPT.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    pattern = re.search(r're\.search\(r"(.+?)", text, re\.M\)', body).group(1)
+    pc = "Libs: -L/p/lib -ltk8.6\nLibs.private: \nCflags: -I/p/include\n"
+    m = re.search(pattern, pc, re.M)
+    assert m and m.group(1) == ""

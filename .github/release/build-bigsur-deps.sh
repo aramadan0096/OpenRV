@@ -118,7 +118,8 @@ for pc in "$prefix/lib/pkgconfig/tcl.pc:$tcl_libs" "$prefix/lib/pkgconfig/tk.pc:
 import re, sys
 path, config_libs = sys.argv[1], sys.argv[2]
 text = open(path).read()
-private = re.search(r"^Libs\.private:\s*(.*)$", text, re.M)
+# [ \t]*, not \s*: an empty Libs.private must not swallow the next line.
+private = re.search(r"^Libs\.private:[ \t]*(.*)$", text, re.M)
 extra = (private.group(1) if private else "") + " " + config_libs
 extra = re.sub(r"-(weak_)?framework\s+(\S+)", r"-Wl,-\1framework,\2", extra).strip()
 if extra:
