@@ -109,7 +109,9 @@ tar -xzf "$work/tk.tar.gz" -C "$work"
 # Static linking needs the private link flags public: fold Libs.private, plus the libraries
 # Tcl and Tk report in their *Config.sh, into Libs. "-framework X" becomes "-Wl,-framework,X"
 # so pkg-config can't merge the repeated "-framework" tokens.
+# shellcheck disable=SC1091,SC2153 # TCL_LIBS comes from the generated tclConfig.sh
 tcl_libs="$(. "$prefix/lib/tclConfig.sh" && echo "$TCL_LIBS")"
+# shellcheck disable=SC1091,SC2153 # TK_LIBS comes from the generated tkConfig.sh
 tk_libs="$(. "$prefix/lib/tkConfig.sh" && echo "$TK_LIBS")"
 for pc in "$prefix/lib/pkgconfig/tcl.pc:$tcl_libs" "$prefix/lib/pkgconfig/tk.pc:$tk_libs"; do
   python3 - "${pc%%:*}" "${pc#*:}" <<'PY'
