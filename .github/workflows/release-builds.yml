@@ -137,10 +137,6 @@ jobs:
     env:
       # Codec settings; loaded by the build action through patch 0002.
       RV_CMAKE_INITIAL_CACHE: ${{ github.workspace }}/.github/release/release-options.cmake
-      # Homebrew has no Intel bottles any more (Tier 3): keep the runner image's formulae instead of
-      # updating and upgrading them, which compiles each one from source.
-      HOMEBREW_NO_AUTO_UPDATE: '1'
-      HOMEBREW_NO_INSTALL_UPGRADE: '1'
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

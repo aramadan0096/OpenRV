@@ -106,19 +106,21 @@ tar -xzf "$work/tk.tar.gz" -C "$work"
   make install
 )
 
-# Static linking needs the private link flags public: fold Libs.private into Libs.
-for pc in "$prefix/lib/pkgconfig/tcl.pc" "$prefix/lib/pkgconfig/tk.pc"; do
-  python3 - "$pc" <<'PY'
+# Static linking needs the private link flags public: fold Libs.private, plus the libraries
+# Tcl and Tk report in their *Config.sh, into Libs. "-framework X" becomes "-Wl,-framework,X"
+# so pkg-config can't merge the repeated "-framework" tokens.
+tcl_libs="$(. "$prefix/lib/tclConfig.sh" && echo "$TCL_LIBS")"
+tk_libs="$(. "$prefix/lib/tkConfig.sh" && echo "$TK_LIBS")"
+for pc in "$prefix/lib/pkgconfig/tcl.pc:$tcl_libs" "$prefix/lib/pkgconfig/tk.pc:$tk_libs"; do
+  python3 - "${pc%%:*}" "${pc#*:}" <<'PY'
 import re, sys
-path = sys.argv[1]
+path, config_libs = sys.argv[1], sys.argv[2]
 text = open(path).read()
 private = re.search(r"^Libs\.private:\s*(.*)$", text, re.M)
-extra = private.group(1).strip() if private else ""
-if path.endswith("tk.pc"):
-    extra += " -framework Cocoa -framework Carbon -framework IOKit -framework QuartzCore"
-    extra += " -lz -lpthread -framework CoreFoundation"
+extra = (private.group(1) if private else "") + " " + config_libs
+extra = re.sub(r"-(weak_)?framework\s+(\S+)", r"-Wl,-\1framework,\2", extra).strip()
 if extra:
-    text = re.sub(r"^(Libs:.*)$", lambda m: m.group(1) + " " + extra.strip(), text, count=1, flags=re.M)
+    text = re.sub(r"^(Libs:.*)$", lambda m: m.group(1) + " " + extra, text, count=1, flags=re.M)
 open(path, "w").write(text)
 PY
 done
@@ -151,4 +153,19 @@ if bad:
 PY
   done
 done
+# CPython's configure links this silently and drops _tkinter if it fails; fail here with the error.
+tk_cflags="$(pkg-config --cflags tcl tk)"
+tk_ldlibs="$(pkg-config --libs tcl tk)"
+echo "tcl/tk cflags: $tk_cflags"
+echo "tcl/tk libs:   $tk_ldlibs"
+cat >"$work/tkcheck.c" <<'C'
+#include <tcl.h>
+#include <tk.h>
+int main(void) { void *a = (void *)Tcl_Init; void *b = (void *)Tk_Init; return a == b; }
+C
+# shellcheck disable=SC2086 # pkg-config output is a word list
+if ! cc $CFLAGS $tk_cflags "$work/tkcheck.c" -o "$work/tkcheck" $tk_ldlibs $LDFLAGS; then
+  echo "::error::a static Tcl/Tk link test failed, so CPython would build without _tkinter" >&2
+  exit 1
+fi
 echo "Big Sur deps OK in $prefix (deployment target $MACOSX_DEPLOYMENT_TARGET)"

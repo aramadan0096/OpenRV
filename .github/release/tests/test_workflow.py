@@ -167,9 +167,3 @@ def test_macos_drops_unused_sql_drivers_before_verify_and_package():
     verify = next(s for s in steps if s.get("id") == "verify")
     package = next(s for s in steps if "package-macos.sh" in s.get("run", ""))
     assert steps.index(drop) < steps.index(verify) < steps.index(package)
-
-
-def test_macos_keeps_runner_homebrew_formulae():
-    """Intel has no Homebrew bottles; updating or upgrading formulae compiles them from source."""
-    env = WF["jobs"]["macos"]["env"]
-    assert env["HOMEBREW_NO_AUTO_UPDATE"] == "1" and env["HOMEBREW_NO_INSTALL_UPGRADE"] == "1"

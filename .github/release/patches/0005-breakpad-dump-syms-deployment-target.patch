@@ -1,0 +1,31 @@
+Why: stage 2 (macOS 11 floor). Breakpad's dump_syms is built with xcodebuild, which ignores
+CMake's deployment target and the MACOSX_DEPLOYMENT_TARGET environment, so the bundled
+dump_syms declared macOS 15.5 and failed the release verify gate. Pass the target as an
+xcodebuild build setting when one is set. Upstream CI sets none: no behaviour change.
+Keep while the release ships a macOS 11 floor.
+
+diff --git a/cmake/dependencies/breakpad.cmake b/cmake/dependencies/breakpad.cmake
+index 464cd9fb..347dd3f1 100644
+--- a/cmake/dependencies/breakpad.cmake
++++ b/cmake/dependencies/breakpad.cmake
+@@ -60,6 +60,11 @@ IF(RV_TARGET_DARWIN)
+ ENDIF()
+ 
+ IF(RV_TARGET_DARWIN)
++  # xcodebuild ignores CMake's deployment target; pass it as a build setting.
++  SET(_xcodebuild_deployment_target)
++  IF(CMAKE_OSX_DEPLOYMENT_TARGET)
++    SET(_xcodebuild_deployment_target MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET})
++  ENDIF()
+   EXTERNALPROJECT_ADD(
+     ${_target}
+     DOWNLOAD_NAME ${_target}_${_version}.tar.gz
+@@ -73,7 +78,7 @@ IF(RV_TARGET_DARWIN)
+     PATCH_COMMAND git clone https://github.com/google/googletest.git ${_source_dir}/src/testing || true
+     CONFIGURE_COMMAND ${_source_dir}/configure --prefix=${_install_dir}
+     BUILD_COMMAND make -j${_cpu_count}
+-    COMMAND xcodebuild -project ${_source_dir}/src/tools/mac/dump_syms/dump_syms.xcodeproj -configuration Release
++    COMMAND xcodebuild -project ${_source_dir}/src/tools/mac/dump_syms/dump_syms.xcodeproj -configuration Release ${_xcodebuild_deployment_target}
+     INSTALL_COMMAND make install
+     BUILD_ALWAYS FALSE
+     BUILD_BYPRODUCTS ${_minidump_stackwalk_tool} ${_minidump_dump_tool} ${_dump_syms_xcode_path}

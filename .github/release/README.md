@@ -151,9 +151,12 @@ anyway.
   With it on, patch 0004 unlinks Homebrew's gettext, gdbm, zstd and xz, so FFmpeg is built without
   lzma, Boost.Iostreams without zstd, and Python without `dbm.gnu`. The macOS packages also leave
   out Qt's ODBC and PostgreSQL SQL drivers.
-- Homebrew no longer has Intel bottles, so the Intel job compiles any formula it installs from
-  source. Patch 0004 drops the unused `black` and `clang-format`, and the macOS job sets
-  `HOMEBREW_NO_AUTO_UPDATE` and `HOMEBREW_NO_INSTALL_UPGRADE` to keep the runner's formulae.
+- Homebrew no longer has Intel bottles, so the Intel job compiles any formula it installs, and any
+  outdated dependency of one, from source. Patch 0004 drops the formulae the build doesn't use
+  (`black`, `clang-format`, `ccache`, `python`, `python-tk`); with them, the brew step alone took
+  more than 5 hours. `HOMEBREW_NO_INSTALL_UPGRADE` doesn't help: it skips only formulae named on
+  the command line, not their dependencies.
+- Patch 0005 passes the deployment target to the `xcodebuild` that builds Breakpad's `dump_syms`.
 - `macos-15-intel` is GitHub's last Intel runner, supported until about August 2027. After that,
   the Intel package needs a self-hosted Intel Mac.
 - Qt 6.5 LTS support ended on 2026-03-30, so it gets no more upstream security fixes.

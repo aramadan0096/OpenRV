@@ -154,4 +154,14 @@ def test_macos_action_unlinks_homebrew_libs_only_under_floor(tmp_path):
     assert 'if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]' in run[:unlink]
     assert "for formula in gettext gdbm zstd xz" in run
     # Formatters the build never uses; on Intel they compile llvm/rust from source for hours.
-    assert " black " not in run and "clang-format" not in run
+    install = next(ln for ln in run.splitlines() if "brew install --formula ninja" in ln).split()
+    for unused in ("black", "clang-format", "ccache", "python", "python-tk"):
+        assert unused not in install, unused
+
+
+def test_breakpad_dump_syms_gets_the_deployment_target(tmp_path):
+    """xcodebuild ignores CMake's deployment target; dump_syms declared macOS 15.5."""
+    tree = _patched_tree(tmp_path)
+    text = (tree / "cmake/dependencies/breakpad.cmake").read_text(encoding="utf-8")
+    assert "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}" in text
+    assert "-configuration Release ${_xcodebuild_deployment_target}" in text
