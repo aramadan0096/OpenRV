@@ -11,10 +11,10 @@ save. Upstream CI fetches neither SDK: no behaviour change there.
 Keep while the fork is public.
 
 diff --git a/.github/actions/build-macos/action.yml b/.github/actions/build-macos/action.yml
-index 87bf02a..432b94d 100644
+index 61b1c84..e986cef 100644
 --- a/.github/actions/build-macos/action.yml
 +++ b/.github/actions/build-macos/action.yml
-@@ -145,6 +145,8 @@ runs:
+@@ -158,6 +158,8 @@ runs:
            ./_build/RV_DEPS_*
            ./_build/cmake/dependencies
            ./_build/_deps
@@ -23,7 +23,7 @@ index 87bf02a..432b94d 100644
          key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake', '.github/release/release-options.cmake', '.github/release/patches/*.patch') }}-dependencies
  
      # Uncomment to persist ccache in Actions cache (uses repo 10GB limit).
-@@ -185,6 +187,12 @@ runs:
+@@ -198,6 +200,12 @@ runs:
        run: cmake --install _build --prefix $(pwd)/_install --config ${{ inputs.build-type }}
        shell: bash
  
@@ -36,7 +36,7 @@ index 87bf02a..432b94d 100644
      - name: Save dependencies cache
        # Only save on push/schedule/workflow_dispatch so PRs use cache from main branch.
        if: inputs.skip_deps_cache == 'false' && steps.changes-in-deps.outputs.dependencies == 'false' && inputs.build-type == 'Release' && github.event_name != 'pull_request'
-@@ -194,4 +202,6 @@ runs:
+@@ -207,4 +215,6 @@ runs:
            ./_build/RV_DEPS_*
            ./_build/cmake/dependencies
            ./_build/_deps

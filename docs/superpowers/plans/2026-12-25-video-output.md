@@ -207,10 +207,10 @@ git add .github/release/check_output_plugins.py .github/release/tests/test_check
 git commit -m "feat(release): fail the build when an output plugin or NDI's runtime is missing"
 ```
 
-### Task 3: Keep the SDKs out of the macOS Actions cache (patch 0004)
+### Task 3: Keep the SDKs out of the macOS Actions cache (patch 0006; numbered 0004 before the rebase onto stage 2)
 
 **Files:**
-- Create: `.github/release/patches/0004-macos-deps-cache-excludes-sdks.patch`
+- Create: `.github/release/patches/0006-macos-deps-cache-excludes-sdks.patch`
 - Test: `.github/release/tests/test_build_patches.py` (add 1 test)
 
 **Interfaces:**
@@ -270,7 +270,7 @@ def test_macos_deps_cache_excludes_sdk_files(tmp_path):
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .github/release/patches/0004-macos-deps-cache-excludes-sdks.patch .github/release/tests/test_build_patches.py
+git add .github/release/patches/0006-macos-deps-cache-excludes-sdks.patch .github/release/tests/test_build_patches.py
 git commit -m "fix(release): keep the DeckLink and ProRes SDKs out of the public macOS cache"
 ```
 

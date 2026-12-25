@@ -155,7 +155,7 @@ driver.
 The macOS jobs install NDI 5.6.1, pinned by SHA-256: NDI 6.4's `libndi.dylib` needs macOS 13, which
 would break the Big Sur floor, and the check step fails if the bundled library ever needs more than
 `MACOS_MIN_VERSION`. RV's plugin uses only NDI functions that NDI 5.6.1 has. NDI installs outside `_build`, so it
-never reaches the Actions cache; patch 0004 keeps the DeckLink (and ProRes) SDK out of it.
+never reaches the Actions cache; patch 0006 keeps the DeckLink (and ProRes) SDK out of it.
 
 NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video/
 
