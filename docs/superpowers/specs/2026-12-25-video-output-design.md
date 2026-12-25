@@ -1,6 +1,6 @@
 # Release builds: Blackmagic DeckLink and NDI video output
 
-Status: awaiting approval · 2026-12-25
+Status: approved · 2026-12-25
 
 Extends [2026-12-10-release-builds-design.md](2026-12-10-release-builds-design.md). Every constraint there still
 holds: upstream files change only through build-time patches, the fork is public, Macs are ad-hoc signed, and both
