@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(BASH is None or shutil.which("curl") is None, re
 OWN_ENV = ("DECKLINK_SDK_URL", "DECKLINK_SDK_VERSION", "DECKLINK_SDK_SHA256", "GITHUB_REF_TYPE")
 
 
-def _run(tmp_path, url=None, version=None, sha=None, ref_type=None):
+def _run(tmp_path, url=None, version=None, sha=None, ref_type=None, dest=None):
     gh_env = tmp_path / "github_env"
     gh_env.write_text("")
     env = {k: v for k, v in os.environ.items() if k not in OWN_ENV}
@@ -24,7 +24,7 @@ def _run(tmp_path, url=None, version=None, sha=None, ref_type=None):
                         ("DECKLINK_SDK_SHA256", sha), ("GITHUB_REF_TYPE", ref_type)):
         if value is not None:
             env[name] = value
-    res = subprocess.run([BASH, SCRIPT.as_posix(), (tmp_path / "dest").as_posix()],
+    res = subprocess.run([BASH, SCRIPT.as_posix(), dest or (tmp_path / "dest").as_posix()],
                          env=env, capture_output=True, text=True)
     return res, gh_env.read_text()
 
@@ -135,3 +135,12 @@ def test_url_never_printed(tmp_path):
         res, _ = _run(tmp_path, **kw)
         assert kw["url"] not in res.stdout + res.stderr, kw
         assert "secret-link" not in res.stdout + res.stderr, kw
+
+
+def test_checksum_ok_when_dest_path_has_backslashes(tmp_path):
+    # GitHub's Windows runners give RUNNER_TEMP as D:\a\_temp. GNU sha256sum escapes a file name
+    # containing a backslash and then prefixes the hash with "\", which broke the comparison.
+    src = _sdk_zip(tmp_path)
+    res, gh_env = _run(tmp_path, url=src.as_uri(), sha=_sha(src), dest=str(tmp_path) + "\\dest")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert _exported(gh_env).read_bytes() == src.read_bytes()

@@ -47,10 +47,12 @@ if [ "$(head -c 2 "$zip")" != "PK" ]; then
   exit 1
 fi
 
+# Hash from stdin: GNU sha256sum prefixes the hash with "\" when the file name has a backslash
+# (RUNNER_TEMP on Windows is D:\a\_temp).
 if command -v sha256sum >/dev/null 2>&1; then
-  actual=$(sha256sum "$zip" | cut -d' ' -f1)
+  actual=$(sha256sum < "$zip" | cut -d' ' -f1)
 else
-  actual=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+  actual=$(shasum -a 256 < "$zip" | cut -d' ' -f1)
 fi
 if [ "$actual" != "$expected" ]; then
   rm -f "$zip"
