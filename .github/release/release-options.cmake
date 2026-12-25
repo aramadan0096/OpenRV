@@ -30,3 +30,12 @@ IF(NOT "$ENV{RV_PRORES_SDK_ZIP}" STREQUAL "")
       CACHE STRING "Path to ProRes SDK from Apple"
   )
 ENDIF()
+
+# Blackmagic's DeckLink SDK (all platforms). fetch-decklink-sdk.sh downloads it from the
+# DECKLINK_SDK_URL secret and exports its path; upstream's bmd.cmake then builds BlackMagicDevices.
+IF(NOT "$ENV{RV_DECKLINK_SDK_ZIP}" STREQUAL "")
+  SET(RV_DEPS_BMD_DECKLINK_SDK_ZIP_PATH
+      "$ENV{RV_DECKLINK_SDK_ZIP}"
+      CACHE STRING "Path to Blackmagic Decklink SDK (zip)"
+  )
+ENDIF()
