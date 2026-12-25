@@ -135,21 +135,31 @@ def test_upstream_default_still_disables_vp9_parser(tmp_path):
 def test_macos_deps_cache_excludes_sdk_files(tmp_path):
     """The fork is public; fork PR workflows can restore its caches. SDKs must not be in them.
 
-    ExternalProject keeps its done-stamps in <binary dir>/<name>-prefix, under the cached
-    ./_build/cmake/dependencies: a cached stamp without the cached sources would skip unpacking.
+    actions/cache globs with implicitDescendants off, so a "!" line only removes a path that one of
+    the include lines yields itself: ./_build/RV_DEPS_* yields RV_DEPS_BMD and RV_DEPS_APPLE, but
+    ./_build/cmake/dependencies is archived whole. ExternalProject keeps its done-stamps in
+    <binary dir>/<name>-prefix under that folder, and a cached stamp without the cached sources
+    skips unpacking (seen once Ninja's log is present), so the stamps are deleted before saving.
     """
     import yaml
 
     tree = _patched_tree(tmp_path)
-    doc = yaml.safe_load((tree / ".github/actions/build-macos/action.yml").read_text(encoding="utf-8"))
-    paths = [s["with"]["path"].split() for s in doc["runs"]["steps"]
-             if s.get("uses", "").startswith(("actions/cache/restore@", "actions/cache/save@"))]
+    steps = yaml.safe_load((tree / ".github/actions/build-macos/action.yml").read_text(encoding="utf-8"))["runs"]["steps"]
+    caches = [s for s in steps if s.get("uses", "").startswith(("actions/cache/restore@", "actions/cache/save@"))]
+    paths = [s["with"]["path"].split() for s in caches]
     assert len(paths) == 2 and paths[0] == paths[1]
-    for p in ("!./_build/RV_DEPS_BMD", "!./_build/RV_DEPS_APPLE", "!./_build/RV_DEPS_DOWNLOAD/RV_DEPS_BMD_*",
-              "!./_build/RV_DEPS_DOWNLOAD/RV_DEPS_APPLE_*", "!./_build/cmake/dependencies/RV_DEPS_BMD-prefix",
-              "!./_build/cmake/dependencies/RV_DEPS_APPLE-prefix"):
-        assert p in paths[0], p
+    assert "!./_build/RV_DEPS_BMD" in paths[0] and "!./_build/RV_DEPS_APPLE" in paths[0]
     assert paths[0].index("./_build/RV_DEPS_*") < paths[0].index("!./_build/RV_DEPS_BMD")
+    # Exclusions under a folder that is archived whole would only pretend to protect something.
+    assert [p for p in paths[0] if p.startswith("!") and not p.startswith("!./_build/RV_DEPS_")] == []
+    assert not [p for p in paths[0] if p.startswith("!./_build/RV_DEPS_DOWNLOAD")]
+
+    save = steps.index(caches[1])
+    drop = steps[save - 1]
+    assert "if" not in drop, "must run whenever the save step can"
+    for stamps in ("_build/cmake/dependencies/RV_DEPS_BMD-prefix", "_build/cmake/dependencies/RV_DEPS_APPLE-prefix"):
+        assert stamps in drop["run"], stamps
+    assert drop["run"].lstrip().startswith("rm -rf ")
 
 
 def _patched_tree_with(tmp_path: Path, rel: str) -> Path:

@@ -1,39 +1,45 @@
 Why: this fork is public, and workflows from fork pull requests can restore its Actions caches.
 The macOS dependency cache saves ./_build/RV_DEPS_*, which would include the Blackmagic DeckLink
-SDK (RV_DEPS_BMD, decided 2026-12-25) and Apple's ProRes SDK (RV_DEPS_APPLE) and their downloaded
-zips. Neither may be redistributed. Both are fetched again on every run from secrets, in seconds.
-ExternalProject keeps its done-stamps in <binary dir>/<name>-prefix, under the cached
-./_build/cmake/dependencies, so those go too: a cached stamp without the cached sources would
-skip unpacking and the output plugin would not compile. Upstream CI fetches neither SDK: no
-behaviour change there.
+SDK (RV_DEPS_BMD, decided 2026-12-25) and Apple's ProRes SDK (RV_DEPS_APPLE). Neither may be
+redistributed; both are fetched again on every run from secrets, in seconds. Their zips are
+local-path URLs that ExternalProject extracts in place, so no copy lands in RV_DEPS_DOWNLOAD.
+actions/cache globs without implicit descendants: a "!" line only removes a path an include
+line yields itself, so the two folders are excluded by name. ExternalProject's done-stamps live
+in _build/cmake/dependencies/<name>-prefix, a folder cached whole; a cached stamp without the
+sources would skip unpacking once Ninja's log is present, so the stamps are deleted before the
+save. Upstream CI fetches neither SDK: no behaviour change there.
 Keep while the fork is public.
 
 diff --git a/.github/actions/build-macos/action.yml b/.github/actions/build-macos/action.yml
-index 87bf02a..b5b492e 100644
+index 87bf02a..432b94d 100644
 --- a/.github/actions/build-macos/action.yml
 +++ b/.github/actions/build-macos/action.yml
-@@ -145,6 +145,12 @@ runs:
+@@ -145,6 +145,8 @@ runs:
            ./_build/RV_DEPS_*
            ./_build/cmake/dependencies
            ./_build/_deps
 +          !./_build/RV_DEPS_BMD
 +          !./_build/RV_DEPS_APPLE
-+          !./_build/RV_DEPS_DOWNLOAD/RV_DEPS_BMD_*
-+          !./_build/RV_DEPS_DOWNLOAD/RV_DEPS_APPLE_*
-+          !./_build/cmake/dependencies/RV_DEPS_BMD-prefix
-+          !./_build/cmake/dependencies/RV_DEPS_APPLE-prefix
          key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake', '.github/release/release-options.cmake', '.github/release/patches/*.patch') }}-dependencies
  
      # Uncomment to persist ccache in Actions cache (uses repo 10GB limit).
-@@ -194,4 +200,10 @@ runs:
+@@ -185,6 +187,12 @@ runs:
+       run: cmake --install _build --prefix $(pwd)/_install --config ${{ inputs.build-type }}
+       shell: bash
+ 
++    - name: Drop SDK build stamps before caching
++      # The SDKs are excluded from the cache above; their ExternalProject stamps live under the cached
++      # _build/cmake/dependencies, and a stamp without the sources would skip unpacking next time.
++      run: rm -rf _build/cmake/dependencies/RV_DEPS_BMD-prefix _build/cmake/dependencies/RV_DEPS_APPLE-prefix
++      shell: bash
++
+     - name: Save dependencies cache
+       # Only save on push/schedule/workflow_dispatch so PRs use cache from main branch.
+       if: inputs.skip_deps_cache == 'false' && steps.changes-in-deps.outputs.dependencies == 'false' && inputs.build-type == 'Release' && github.event_name != 'pull_request'
+@@ -194,4 +202,6 @@ runs:
            ./_build/RV_DEPS_*
            ./_build/cmake/dependencies
            ./_build/_deps
 +          !./_build/RV_DEPS_BMD
 +          !./_build/RV_DEPS_APPLE
-+          !./_build/RV_DEPS_DOWNLOAD/RV_DEPS_BMD_*
-+          !./_build/RV_DEPS_DOWNLOAD/RV_DEPS_APPLE_*
-+          !./_build/cmake/dependencies/RV_DEPS_BMD-prefix
-+          !./_build/cmake/dependencies/RV_DEPS_APPLE-prefix
          key: macos-${{ inputs.arch-type }}-${{ inputs.vfx-platform }}-${{ hashFiles('cmake/defaults/CYCOMMON.cmake', '.github/release/release-options.cmake', '.github/release/patches/*.patch') }}-dependencies
-

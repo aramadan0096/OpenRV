@@ -131,11 +131,17 @@ before stage 2, because the studio asked for it now. Each of the two changes for
 
 ### Keeping the SDK out of the public cache
 
-My call, after the builder check: the macOS dependency cache saves `./_build/RV_DEPS_*`. That would copy the DeckLink
-zip (`_build/RV_DEPS_DOWNLOAD/RV_DEPS_BMD_*.zip`) and its unpacked headers (`_build/RV_DEPS_BMD`) into the Actions cache
-of a public repo, where workflows from fork pull requests can restore them. A build-time patch therefore adds
-exclusions for both to the cache paths in the macOS action, on restore and on save. The ProRes SDK gets the same
-exclusion (`_build/RV_DEPS_APPLE` and `_build/RV_DEPS_DOWNLOAD/RV_DEPS_APPLE_prores_*.zip`). Fetching the zip again on each run costs seconds.
+My call, after the builder check: the macOS dependency cache saves `./_build/RV_DEPS_*`. That would copy the unpacked
+DeckLink SDK (`_build/RV_DEPS_BMD`) into the Actions cache of a public repo, where workflows from fork pull requests can
+restore it. The zip itself is a local-path URL that ExternalProject extracts in place, so no copy lands in
+`RV_DEPS_DOWNLOAD`. A build-time patch therefore excludes `_build/RV_DEPS_BMD`, and Apple's ProRes SDK
+(`_build/RV_DEPS_APPLE`), from the cache paths in the macOS action, on restore and on save.
+
+Amended after the final review (2026-12-25): actions/cache globs without implicit descendants, so a `!` line only
+removes a folder that an include line yields itself, and exclusions inside the cached `_build/cmake/dependencies` would
+do nothing. ExternalProject's done-stamps live there (`<name>-prefix`), and a cached stamp without the cached sources
+would skip unpacking. The patch therefore deletes both SDKs' `-prefix` folders in a step just before the cache is
+saved. Fetching and unpacking the zip again on each run costs seconds.
 
 ### Docs and notices
 
