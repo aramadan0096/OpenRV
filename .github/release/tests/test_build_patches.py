@@ -132,6 +132,26 @@ def test_upstream_default_still_disables_vp9_parser(tmp_path):
     assert "--disable-parser=vp9" in opts and "--disable-decoder=prores" in opts
 
 
+def test_macos_deps_cache_excludes_sdk_files(tmp_path):
+    """The fork is public; fork PR workflows can restore its caches. SDKs must not be in them.
+
+    ExternalProject keeps its done-stamps in <binary dir>/<name>-prefix, under the cached
+    ./_build/cmake/dependencies: a cached stamp without the cached sources would skip unpacking.
+    """
+    import yaml
+
+    tree = _patched_tree(tmp_path)
+    doc = yaml.safe_load((tree / ".github/actions/build-macos/action.yml").read_text(encoding="utf-8"))
+    paths = [s["with"]["path"].split() for s in doc["runs"]["steps"]
+             if s.get("uses", "").startswith(("actions/cache/restore@", "actions/cache/save@"))]
+    assert len(paths) == 2 and paths[0] == paths[1]
+    for p in ("!./_build/RV_DEPS_BMD", "!./_build/RV_DEPS_APPLE", "!./_build/RV_DEPS_DOWNLOAD/RV_DEPS_BMD_*",
+              "!./_build/RV_DEPS_DOWNLOAD/RV_DEPS_APPLE_*", "!./_build/cmake/dependencies/RV_DEPS_BMD-prefix",
+              "!./_build/cmake/dependencies/RV_DEPS_APPLE-prefix"):
+        assert p in paths[0], p
+    assert paths[0].index("./_build/RV_DEPS_*") < paths[0].index("!./_build/RV_DEPS_BMD")
+
+
 def _patched_tree_with(tmp_path: Path, rel: str) -> Path:
     """The patched tree, with the upstream copy of `rel` when no patch touches it."""
     tree = _patched_tree(tmp_path)
