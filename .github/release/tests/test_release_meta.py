@@ -108,3 +108,11 @@ def test_notes_use_given_floor_not_a_constant():
 def test_no_duplicated_floor_constant():
     import release_meta
     assert not hasattr(release_meta, "MACOS_MIN")
+
+
+def test_notes_cover_video_output_and_ndi_notice():
+    n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], macos_min="11.0")
+    assert "## Video output" in n
+    assert "Blackmagic Desktop Video" in n
+    assert "NDI® is a registered trademark of Vizrt NDI AB." in n and "https://ndi.video/" in n
+    assert n.index("## Installing") < n.index("## Video output")

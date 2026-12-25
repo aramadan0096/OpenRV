@@ -130,6 +130,35 @@ FFmpeg's own ProRes decoder until Apple's ProRes SDK is added. To add the SDK:
 4. Run the workflow. The Windows job's "Fetch Apple ProRes SDK" step should say it downloaded the
    SDK. Without the secret, the step only posts a notice.
 
+## Video output
+
+All three packages ship upstream's two video output plugins (decided 2026-12-25): `BlackMagicDevices`
+for Blackmagic DeckLink cards (review-room and desk monitors) and `NDI` for viewing over the network.
+Upstream builds each one only when it finds the SDK, and otherwise just warns, so the "Check output
+plugins" step fails the job when a plugin or NDI's runtime library is missing from the installed app.
+
+**DeckLink.** Blackmagic's SDK download sits behind a sign-up form and its links expire within hours,
+so the zip is hosted by the studio. Each build job's "Fetch Blackmagic DeckLink SDK" step downloads it
+from the secret `DECKLINK_SDK_URL` (a Dropbox link ending in `dl=1`, so Dropbox sends the file rather
+than a preview page) and checks its SHA-256. Without the secret, manual runs build without DeckLink
+and post a notice; tag builds fail, so a release never silently lacks it. To move to a new SDK:
+
+1. Download the new `Blackmagic_DeckLink_SDK_<version>.zip` from Blackmagic and upload it in place of
+   the old one (or update the secret with the new link). Never commit it: this fork is public.
+2. In Settings › Secrets and variables › Actions › Variables, set `DECKLINK_SDK_VERSION` (e.g. `14.2`)
+   and `DECKLINK_SDK_SHA256` (`sha256sum` of the zip). Both default to the 14.1 zip.
+
+Artists who use DeckLink output install Blackmagic Desktop Video; the DeckLink API lives in that
+driver.
+
+**NDI.** The Windows job installs NDI's latest 6.x SDK from NDI's public link and logs its version.
+The macOS jobs install NDI 5.6.1, pinned by SHA-256: NDI 6.4's `libndi.dylib` needs macOS 13, which
+would break the Big Sur floor, and the check step fails if the bundled library ever needs more than
+`MACOS_MIN_VERSION`. RV's plugin uses only NDI functions that NDI 5.6.1 has. NDI installs outside `_build`, so it
+never reaches the Actions cache; patch 0004 keeps the DeckLink (and ProRes) SDK out of it.
+
+NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video/
+
 ## Installing (for artists)
 
 **macOS:** open the `.dmg` and drag RV to Applications. The app is ad-hoc signed, so the first
@@ -167,6 +196,10 @@ anyway.
   1 h 15 min, macOS x86_64 about 4 h 15 min. macOS runs with a warm dependency cache should be
   shorter; that is not yet measured.
 - Apple's ProRes SDK path is untested until the `PRORES_SDK_URL` secret is added.
+- DeckLink output isn't supported on Big Sur Macs: current Desktop Video drivers need a newer macOS.
+  The studio decided (2026-12-25) that only Windows or newer Macs drive DeckLink cards.
+- Windows NDI follows NDI's "latest 6.x" link, so a new NDI release can change the Windows build
+  without a change here (the step logs which version it installed).
 
 ## Local development
 

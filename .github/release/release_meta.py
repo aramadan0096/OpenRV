@@ -83,6 +83,14 @@ launch needs right-click › Open (then Open again). Alternatively run:
 More info › Run anyway.
 
 Verify downloads against `SHA256SUMS.txt`.
+
+## Video output
+
+- **Blackmagic DeckLink:** install Blackmagic Desktop Video on the machine with the card, then
+  pick the DeckLink device in RV's Preferences › Video.
+- **NDI:** works without installing anything else. Macs use NDI 5.6.1 so they keep running on
+  macOS 11; NDI 6 receivers accept it.
+- NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video/
 """
 
 
