@@ -33,7 +33,7 @@ def _sdk_zip(tmp_path) -> Path:
     z = tmp_path / "upload" / "anything.zip"
     z.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(z, "w") as f:
-        f.writestr("Blackmagic DeckLink SDK 14.1/Mac/include/DeckLinkAPI.h", b"// header")
+        f.writestr("Blackmagic DeckLink SDK 15.0/Mac/include/DeckLinkAPI.h", b"// header")
     return z
 
 
@@ -72,8 +72,8 @@ def test_downloads_and_exports_path(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     out = _exported(gh_env)
     # bmd.cmake takes the SDK version from the file name: ".*_([0-9]+\.[0-9]+(\.[0-9]+)?).*"
-    assert out.name == "Blackmagic_DeckLink_SDK_14.1.zip"
-    assert out.resolve() == (tmp_path / "dest" / "Blackmagic_DeckLink_SDK_14.1.zip").resolve()
+    assert out.name == "Blackmagic_DeckLink_SDK_15.0.zip"
+    assert out.resolve() == (tmp_path / "dest" / "Blackmagic_DeckLink_SDK_15.0.zip").resolve()
     assert out.read_bytes() == src.read_bytes()
 
 
@@ -92,11 +92,11 @@ def test_rejects_version_bmd_cmake_cannot_parse(tmp_path, bad):
     assert gh_env == ""
 
 
-def test_default_checksum_is_the_pinned_14_1_zip(tmp_path):
-    # Without DECKLINK_SDK_SHA256 the script expects Blackmagic's 14.1 zip, which this test zip is not.
+def test_default_checksum_is_the_pinned_15_0_zip(tmp_path):
+    # Without DECKLINK_SDK_SHA256 the script expects Blackmagic's 15.0 zip, which this test zip is not.
     res, gh_env = _run(tmp_path, url=_sdk_zip(tmp_path).as_uri())
     assert res.returncode != 0 and "::error::" in res.stdout and "SHA-256" in res.stdout
-    assert "2847bb17ccc31209ff46bbb60d491b1e111eebc674999cdbd7d7a763eca251d7" in res.stdout
+    assert "4617f0db634e5ef3ee24a6ade03616e15c837d19f3a9a1e220dc34a7916a2673" in res.stdout
     assert gh_env == ""
 
 

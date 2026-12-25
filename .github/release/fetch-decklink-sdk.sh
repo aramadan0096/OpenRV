@@ -5,8 +5,9 @@
 # Usage: fetch-decklink-sdk.sh <dest-dir>
 # Env:   DECKLINK_SDK_URL     repository secret; a direct download link to the SDK zip
 #                             (a Dropbox link needs dl=1). Empty: skip, except on tag builds.
-#        DECKLINK_SDK_VERSION optional repository variable, e.g. 14.1 (default).
-#        DECKLINK_SDK_SHA256  optional repository variable; SHA-256 of the zip (default: the 14.1 zip).
+#        DECKLINK_SDK_VERSION optional repository variable, e.g. 15.0 (default). Upstream's plugin needs
+#                             15.0 or newer (commit 48b42f01); its build guide still names 14.1.
+#        DECKLINK_SDK_SHA256  optional repository variable; SHA-256 of the zip (default: the 15.0 zip).
 #        GITHUB_REF_TYPE      set by GitHub Actions; "tag" for release builds.
 #        GITHUB_ENV           set by GitHub Actions.
 #
@@ -24,11 +25,11 @@ if [ -z "${DECKLINK_SDK_URL:-}" ]; then
   exit 0
 fi
 
-version=${DECKLINK_SDK_VERSION:-14.1}
-expected=${DECKLINK_SDK_SHA256:-2847bb17ccc31209ff46bbb60d491b1e111eebc674999cdbd7d7a763eca251d7}
+version=${DECKLINK_SDK_VERSION:-15.0}
+expected=${DECKLINK_SDK_SHA256:-4617f0db634e5ef3ee24a6ade03616e15c837d19f3a9a1e220dc34a7916a2673}
 # bmd.cmake reads the version from the file name with ".*_([0-9]+\.[0-9]+(\.[0-9]+)?).*".
 if ! [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-  echo "::error::DECKLINK_SDK_VERSION must look like 14.1 or 14.1.2"
+  echo "::error::DECKLINK_SDK_VERSION must look like 15.0 or 15.0.1"
   exit 1
 fi
 

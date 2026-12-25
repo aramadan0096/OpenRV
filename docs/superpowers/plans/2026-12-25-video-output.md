@@ -28,8 +28,8 @@ A build-time patch keeps both SDKs out of the macOS Actions cache.
   - no SDK link is printed in a log;
   - `secrets.DECKLINK_SDK_URL` and `secrets.PRORES_SDK_URL` are set only on their own fetch steps.
 - DeckLink zip file name: `Blackmagic_DeckLink_SDK_<version>.zip`.
-  - Version variable `DECKLINK_SDK_VERSION`: default `14.1`, must match `^[0-9]+\.[0-9]+(\.[0-9]+)?$`.
-  - Checksum variable `DECKLINK_SDK_SHA256`: default `2847bb17ccc31209ff46bbb60d491b1e111eebc674999cdbd7d7a763eca251d7`.
+  - Version variable `DECKLINK_SDK_VERSION`: default `14.1` (15.0 since 2026-12-26: see the spec's Risks), must match `^[0-9]+\.[0-9]+(\.[0-9]+)?$`.
+  - Checksum variable `DECKLINK_SDK_SHA256`: default `2847bb17ccc31209ff46bbb60d491b1e111eebc674999cdbd7d7a763eca251d7` (now the 15.0 zip's `4617f0db…2673`).
 - NDI on macOS:
   - URL `https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v5_Apple.pkg`
   - SHA-256 `cf252cad19e4e0477f3a7a1ad23282218559d9e9dc6734f18d50b998b9b15ba8`

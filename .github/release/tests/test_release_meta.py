@@ -113,6 +113,6 @@ def test_no_duplicated_floor_constant():
 def test_notes_cover_video_output_and_ndi_notice():
     n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], macos_min="11.0")
     assert "## Video output" in n
-    assert "Blackmagic Desktop Video" in n
+    assert "Blackmagic Desktop Video 15.0 or newer" in n  # RV is built with the 15.0 SDK
     assert "NDI® is a registered trademark of Vizrt NDI AB." in n and "https://ndi.video/" in n
     assert n.index("## Installing") < n.index("## Video output")

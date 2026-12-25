@@ -1,6 +1,6 @@
 # Release builds: Blackmagic DeckLink and NDI video output
 
-Status: approved · 2026-12-25
+Status: approved · 2026-12-25 · amended 2026-12-26: DeckLink SDK 15.0, not 14.1 (see Risks)
 
 Extends [2026-12-10-release-builds-design.md](2026-12-10-release-builds-design.md). Every constraint there still
 holds: upstream files change only through build-time patches, the fork is public, Macs are ad-hoc signed, and both
@@ -42,7 +42,7 @@ output plugins.
 - Upstream builds `BlackMagicDevices` when `RV_DEPS_BMD_DECKLINK_SDK_ZIP_PATH` is set
   ([bmd.cmake](../../../cmake/dependencies/bmd.cmake)). That path is passed to ExternalProject as a URL or a file path,
   and the SDK version is read from `_<version>` in the file name. On Windows it runs `midl.exe` on `DeckLinkAPI.idl`.
-  Blackmagic's zip `Blackmagic_DeckLink_SDK_14.1.zip` has one top-level folder holding `Win/include` and
+  Blackmagic's zip `Blackmagic_DeckLink_SDK_15.0.zip` has one top-level folder holding `Win/include` and
   `Mac/include`. ExternalProject drops that top-level folder when it unpacks, which is the layout upstream expects.
 - Upstream builds `NDI` when [FindNDI_SDK.cmake](../../../cmake/macros/FindNDI_SDK.cmake) finds the SDK at its default
   install path:
@@ -72,15 +72,15 @@ read-only token.
 
 ### DeckLink
 
-- **Secret.** `DECKLINK_SDK_URL` holds the studio Dropbox link to `Blackmagic_DeckLink_SDK_14.1.zip`, with `dl=1` so
+- **Secret.** `DECKLINK_SDK_URL` holds the studio Dropbox link to `Blackmagic_DeckLink_SDK_15.0.zip`, with `dl=1` so
   Dropbox serves the file instead of a preview page. Only the fetch step sees it, under the same rule and test as
   `PRORES_SDK_URL`.
 - **Fetch step.** Runs in all three build jobs, before "Build OpenRV".
   - Downloads to `$RUNNER_TEMP/decklink-sdk/Blackmagic_DeckLink_SDK_<version>.zip`.
-  - `<version>` comes from the repo variable `DECKLINK_SDK_VERSION` (default `14.1`) and must match
+  - `<version>` comes from the repo variable `DECKLINK_SDK_VERSION` (default `15.0`) and must match
     `^[0-9]+\.[0-9]+(\.[0-9]+)?$`.
   - The file's SHA-256 must equal the repo variable `DECKLINK_SDK_SHA256` (default
-    `2847bb17ccc31209ff46bbb60d491b1e111eebc674999cdbd7d7a763eca251d7`, the 14.1 zip saved on 2026-12-25). A wrong hash,
+    `4617f0db634e5ef3ee24a6ade03616e15c837d19f3a9a1e220dc34a7916a2673`, the 15.0 zip first fetched on 2026-12-26). A wrong hash,
     an HTML page or a failed download stops the build with an error.
   - Exports `RV_DECKLINK_SDK_ZIP` for configure.
 - **No secret set.** A `::notice::` is printed and the build goes on without DeckLink, as ProRes does. The plugin check
@@ -168,8 +168,12 @@ about 1 h 15 min on arm64 and 4 h 15 min on Intel. This is expected.
 ## Risks
 
 - DeckLink on Windows depends on `midl.exe`, and upstream CI doesn't exercise that path.
+- **SDK version.** Upstream's plugin needs DeckLink SDK 15.0 (commit 48b42f01 moved it to the 14.3 API), although
+  its build guide still names 14.1. Run 51705006277 failed to compile against 14.1 on Windows and Intel macOS
+  (`IDeckLinkVideoBuffer` undeclared), so the pin moved to 15.0 on 2026-12-26. DeckLink machines need Desktop
+  Video 15.0 or newer, the safe floor for an app built with that SDK.
 - **DeckLink on Big Sur Macs.** The user decided (2026-12-25) that no Big Sur Mac drives a DeckLink card; only
-  Windows or newer macOS machines do. So one SDK 14.1 zip serves all three builds. Big Sur Macs still get the plugin,
+  Windows or newer macOS machines do. So one SDK 15.0 zip serves all three builds. Big Sur Macs still get the plugin,
   and without a working driver it finds no card. The package must still open there, which the Big Sur hardware test
   covers.
 - NDI's Windows link serves "latest". A new NDI release can change the Windows build with no change in this repo.

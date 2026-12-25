@@ -145,10 +145,11 @@ and post a notice; tag builds fail, so a release never silently lacks it. To mov
 
 1. Download the new `Blackmagic_DeckLink_SDK_<version>.zip` from Blackmagic and upload it in place of
    the old one (or update the secret with the new link). Never commit it: this fork is public.
-2. In Settings › Secrets and variables › Actions › Variables, set `DECKLINK_SDK_VERSION` (e.g. `14.2`)
-   and `DECKLINK_SDK_SHA256` (`sha256sum` of the zip). Both default to the 14.1 zip.
+2. In Settings › Secrets and variables › Actions › Variables, set `DECKLINK_SDK_VERSION` (e.g. `15.1`)
+   and `DECKLINK_SDK_SHA256` (`sha256sum` of the zip). Both default to the 15.0 zip. Upstream's
+   plugin needs SDK 15.0 or newer (commit 48b42f01), although its build guide still names 14.1.
 
-Artists who use DeckLink output install Blackmagic Desktop Video; the DeckLink API lives in that
+Artists who use DeckLink output install Blackmagic Desktop Video 15.0 or newer; the DeckLink API lives in that
 driver.
 
 **NDI.** The Windows job installs NDI's latest 6.x SDK from NDI's public link and logs its version.
