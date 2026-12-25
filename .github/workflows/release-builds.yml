@@ -109,8 +109,18 @@ jobs:
           $ProgressPreference = 'SilentlyContinue'
           $exe = Join-Path $env:RUNNER_TEMP 'ndi-sdk.exe'
           Invoke-WebRequest -Uri 'https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe' -OutFile $exe
-          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { Write-Output "::error::NDI SDK installer exited with $($p.ExitCode)"; exit 1 }
+          $log = Join-Path $env:RUNNER_TEMP 'ndi-sdk-install.log'
+          # Wait for the installer process only: waiting on its whole process tree hung on programs it leaves running.
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=$log" -PassThru
+          if (-not $p.WaitForExit(600000)) {
+            Stop-Process -Id $p.Id -Force
+            if (Test-Path $log) { Get-Content $log -Tail 40 }
+            Write-Output "::error::NDI SDK installer did not finish within 10 minutes"; exit 1
+          }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 40 }
+            Write-Output "::error::NDI SDK installer exited with $($p.ExitCode)"; exit 1
+          }
           $dll = 'C:\Program Files\NDI\NDI 6 SDK\Bin\x64\Processing.NDI.Lib.x64.dll'
           if (-not (Test-Path $dll)) { Write-Output "::error::NDI SDK not found at $dll"; exit 1 }
           Write-Output "NDI SDK $((Get-Item $dll).VersionInfo.ProductVersion)"

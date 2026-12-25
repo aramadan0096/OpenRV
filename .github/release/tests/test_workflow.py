@@ -200,6 +200,11 @@ def test_ndi_sdk_installed_before_build():
     for switch in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"):
         assert switch in ndi["run"], switch
     assert r"NDI 6 SDK\Bin\x64\Processing.NDI.Lib.x64.dll" in ndi["run"]
+    # Start-Process -Wait also waits for anything the installer leaves running, which hung run
+    # 51701881452 for 19 minutes; wait for the installer process only, with a limit, and keep its log.
+    assert "-Wait" not in ndi["run"]
+    assert ".WaitForExit(600000)" in ndi["run"]
+    assert "/LOG=" in ndi["run"]
     assert win.index(ndi) < win.index(_build("windows"))
 
     env = WF["jobs"]["macos"]["env"]
