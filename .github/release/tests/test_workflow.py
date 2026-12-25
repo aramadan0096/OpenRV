@@ -145,7 +145,7 @@ def test_prores_sdk_secret_only_reaches_the_fetch_step():
     build = next(s for s in steps if s.get("uses") == "./.github/actions/build-windows")
     assert steps.index(patches) < steps.index(fetch) < steps.index(build)
     raw = (ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8")
-    assert raw.count("secrets.") == 1
+    assert raw.count("secrets.PRORES_SDK_URL") == 1
 
 
 def test_build_jobs_check_ffmpeg_codecs_after_build():
@@ -167,3 +167,60 @@ def test_macos_drops_unused_sql_drivers_before_verify_and_package():
     verify = next(s for s in steps if s.get("id") == "verify")
     package = next(s for s in steps if "package-macos.sh" in s.get("run", ""))
     assert steps.index(drop) < steps.index(verify) < steps.index(package)
+
+
+def _step(job, needle, key="run"):
+    return next(s for s in _steps(job) if needle in s.get(key, ""))
+
+
+def _build(job):
+    ref = {"windows": "./.github/actions/build-windows", "macos": "./.github/actions/build-macos"}[job]
+    return next(s for s in _steps(job) if s.get("uses") == ref)
+
+
+def test_decklink_secret_only_reaches_its_fetch_steps():
+    for job in ("windows", "macos"):
+        steps = _steps(job)
+        fetch = _step(job, "fetch-decklink-sdk.sh")
+        assert fetch["env"] == {
+            "DECKLINK_SDK_URL": "${{ secrets.DECKLINK_SDK_URL }}",
+            "DECKLINK_SDK_VERSION": "${{ vars.DECKLINK_SDK_VERSION }}",
+            "DECKLINK_SDK_SHA256": "${{ vars.DECKLINK_SDK_SHA256 }}",
+        }, job
+        assert '"$RUNNER_TEMP/decklink-sdk"' in fetch["run"]
+        assert steps.index(_step(job, "apply_patches.py")) < steps.index(fetch) < steps.index(_build(job)), job
+    raw = (ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8")
+    assert raw.count("secrets.DECKLINK_SDK_URL") == 2 and raw.count("secrets.") == 3
+
+
+def test_ndi_sdk_installed_before_build():
+    win = _steps("windows")
+    ndi = _step("windows", "NDI%206%20SDK.exe")
+    assert ndi["shell"] == "pwsh"
+    for switch in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"):
+        assert switch in ndi["run"], switch
+    assert r"NDI 6 SDK\Bin\x64\Processing.NDI.Lib.x64.dll" in ndi["run"]
+    assert win.index(ndi) < win.index(_build("windows"))
+
+    env = WF["jobs"]["macos"]["env"]
+    assert env["NDI_SDK_MAC_URL"] == "https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v5_Apple.pkg"
+    assert env["NDI_SDK_MAC_SHA256"] == "cf252cad19e4e0477f3a7a1ad23282218559d9e9dc6734f18d50b998b9b15ba8"
+    mac = _steps("macos")
+    step = _step("macos", "installer -pkg")
+    assert "$NDI_SDK_MAC_URL" in step["run"] and "$NDI_SDK_MAC_SHA256" in step["run"]
+    assert step["run"].index("shasum -a 256 -c") < step["run"].index("installer -pkg")
+    assert mac.index(step) < mac.index(_build("macos"))
+
+
+def test_build_jobs_check_output_plugins_after_build():
+    for job, root in (("windows", "--root _install "), ("macos", "--root _install/RV.app/Contents ")):
+        steps = _steps(job)
+        check = _step(job, "check_output_plugins.py")
+        codecs = _step(job, "check_ffmpeg_codecs.py")
+        assert steps.index(_build(job)) < steps.index(codecs) < steps.index(check), job
+        assert root in check["run"], job
+        assert "${RV_DECKLINK_SDK_ZIP:+--require-decklink}" in check["run"], job
+    mac = _step("macos", "check_output_plugins.py")
+    assert mac["if"] == "steps.build.outcome == 'success'"
+    assert '--max-minos "$MACOS_MIN_VERSION"' in mac["run"] and "--platform macos" in mac["run"]
+    assert "--platform windows" in _step("windows", "check_output_plugins.py")["run"]

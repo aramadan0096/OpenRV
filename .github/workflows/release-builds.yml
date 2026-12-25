@@ -92,6 +92,29 @@ jobs:
           PRORES_SDK_VERSION: ${{ vars.PRORES_SDK_VERSION }}
         run: bash .github/release/fetch-prores-sdk.sh "$RUNNER_TEMP/prores-sdk"
 
+      - name: Fetch Blackmagic DeckLink SDK
+        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; tag builds fail without
+        # it. The secret is set only on this step, so it never reaches the build's environment.
+        shell: bash
+        env:
+          DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+          DECKLINK_SDK_VERSION: ${{ vars.DECKLINK_SDK_VERSION }}
+          DECKLINK_SDK_SHA256: ${{ vars.DECKLINK_SDK_SHA256 }}
+        run: bash .github/release/fetch-decklink-sdk.sh "$RUNNER_TEMP/decklink-sdk"
+
+      - name: Install NDI SDK
+        # NDI's latest 6.x SDK, into the default folder upstream's FindNDI_SDK searches.
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $exe = Join-Path $env:RUNNER_TEMP 'ndi-sdk.exe'
+          Invoke-WebRequest -Uri 'https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe' -OutFile $exe
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Output "::error::NDI SDK installer exited with $($p.ExitCode)"; exit 1 }
+          $dll = 'C:\Program Files\NDI\NDI 6 SDK\Bin\x64\Processing.NDI.Lib.x64.dll'
+          if (-not (Test-Path $dll)) { Write-Output "::error::NDI SDK not found at $dll"; exit 1 }
+          Write-Output "NDI SDK $((Get-Item $dll).VersionInfo.ProductVersion)"
+
       - name: Build OpenRV
         uses: ./.github/actions/build-windows
         with:
@@ -107,6 +130,11 @@ jobs:
         # FFmpeg drops a codec silently when something it needs is off; fail loudly instead.
         shell: bash
         run: python .github/release/check_ffmpeg_codecs.py --build-dir _build
+
+      - name: Check output plugins
+        # Upstream skips a plugin with only a warning when its SDK is missing; fail loudly instead.
+        shell: bash
+        run: python .github/release/check_output_plugins.py --root _install --platform windows ${RV_DECKLINK_SDK_ZIP:+--require-decklink}
 
       - name: Package zip
         shell: pwsh
@@ -137,6 +165,9 @@ jobs:
     env:
       # Codec settings; loaded by the build action through patch 0002.
       RV_CMAKE_INITIAL_CACHE: ${{ github.workspace }}/.github/release/release-options.cmake
+      # NDI 5.6.1, pinned: NDI 6's libndi.dylib needs macOS 13, below the Big Sur floor.
+      NDI_SDK_MAC_URL: https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v5_Apple.pkg
+      NDI_SDK_MAC_SHA256: cf252cad19e4e0477f3a7a1ad23282218559d9e9dc6734f18d50b998b9b15ba8
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -148,6 +179,24 @@ jobs:
 
       - name: Apply build-time patches
         run: python3 .github/release/apply_patches.py .github/release/patches
+
+      - name: Fetch Blackmagic DeckLink SDK
+        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; tag builds fail without
+        # it. The secret is set only on this step, so it never reaches the build's environment.
+        shell: bash
+        env:
+          DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+          DECKLINK_SDK_VERSION: ${{ vars.DECKLINK_SDK_VERSION }}
+          DECKLINK_SDK_SHA256: ${{ vars.DECKLINK_SDK_SHA256 }}
+        run: bash .github/release/fetch-decklink-sdk.sh "$RUNNER_TEMP/decklink-sdk"
+
+      - name: Install NDI SDK
+        # Installs to /Library/NDI SDK for Apple, where upstream's FindNDI_SDK looks.
+        run: |
+          curl -fsSL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/ndi-sdk.pkg" "$NDI_SDK_MAC_URL"
+          echo "$NDI_SDK_MAC_SHA256  $RUNNER_TEMP/ndi-sdk.pkg" | shasum -a 256 -c -
+          sudo installer -pkg "$RUNNER_TEMP/ndi-sdk.pkg" -target /
+          pkgutil --pkg-info com.newtek.NDI.SDK
 
       - name: Enable the macOS ${{ env.MACOS_MIN_VERSION }} floor
         if: env.BIGSUR_FLOOR == 'true'
@@ -191,6 +240,12 @@ jobs:
         if: steps.build.outcome == 'success'
         shell: bash
         run: python .github/release/check_ffmpeg_codecs.py --build-dir _build
+
+      - name: Check output plugins
+        # Also fails if the bundled libndi.dylib needs a macOS newer than the floor.
+        if: steps.build.outcome == 'success'
+        shell: bash
+        run: python3 .github/release/check_output_plugins.py --root _install/RV.app/Contents --platform macos --max-minos "$MACOS_MIN_VERSION" ${RV_DECKLINK_SDK_ZIP:+--require-decklink}
 
       - name: Save Big Sur Python deps
         # Saved even when the OpenRV build fails, so stage-2 iterations don't rebuild them.
