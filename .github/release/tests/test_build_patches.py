@@ -12,14 +12,16 @@ from apply_patches import apply_patches, list_patches
 
 ROOT = Path(__file__).resolve().parents[3]
 PATCH_DIR = ROOT / ".github/release/patches"
+# Linux-only patches: outside patches/ so the macOS dependency cache key (which hashes patches/*.patch) ignores them.
+LINUX_PATCH_DIR = ROOT / ".github/release/patches-linux"
 
 
-def _patched_tree(tmp_path: Path) -> Path:
+def _patched_tree(tmp_path: Path, patch_dirs=(PATCH_DIR,)) -> Path:
     tree = tmp_path / "tree"
     tree.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
     subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=tree, check=True)
-    for patch in list_patches(PATCH_DIR):
+    for patch in (p for d in patch_dirs for p in list_patches(d)):
         for rel in re.findall(r"^\+\+\+ b/(\S+)", patch.read_text(encoding="utf-8"), re.M):
             dest = tree / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -27,7 +29,8 @@ def _patched_tree(tmp_path: Path) -> Path:
             if src.exists() and not dest.exists():
                 dest.write_bytes(src.read_bytes().replace(b"\r\n", b"\n"))
     subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
-    apply_patches(PATCH_DIR, tree)
+    for d in patch_dirs:
+        apply_patches(d, tree)
     return tree
 
 
@@ -197,3 +200,56 @@ def test_breakpad_dump_syms_gets_the_deployment_target(tmp_path):
     text = (tree / "cmake/dependencies/breakpad.cmake").read_text(encoding="utf-8")
     assert "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}" in text
     assert "-configuration Release ${_xcodebuild_deployment_target}" in text
+
+
+def test_linux_patches_apply_after_shared_patches(tmp_path):
+    _patched_tree(tmp_path, (PATCH_DIR, LINUX_PATCH_DIR))
+
+
+def test_linux_configure_uses_release_initial_cache_when_set(tmp_path):
+    tree = _patched_tree(tmp_path, (PATCH_DIR, LINUX_PATCH_DIR))
+    args = _configure_args(tree, "build-linux", tmp_path, RV_CMAKE_INITIAL_CACHE="/w/release options.cmake")
+    assert args[args.index("-C") + 1] == "/w/release options.cmake"
+    assert "-C" not in _configure_args(tree, "build-linux", tmp_path)
+
+
+def test_linux_cleanup_keeps_ffmpeg_config_header(tmp_path):
+    """check_ffmpeg_codecs.py reads _build/RV_DEPS_FFMPEG/src/config_components.h after the action returns."""
+    import os
+
+    import yaml
+
+    tree = _patched_tree(tmp_path, (PATCH_DIR, LINUX_PATCH_DIR))
+    doc = yaml.safe_load((tree / ".github/actions/build-linux/action.yml").read_text(encoding="utf-8"))
+    run = next(s["run"] for s in doc["runs"]["steps"] if s.get("name") == "Free some spaces for the install steps")
+    work = tmp_path / "work"
+    header = work / "_build/RV_DEPS_FFMPEG/src/config_components.h"
+    for f in (header, work / "_build/RV_DEPS_OIIO/x", work / "_build/_deps/y"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("#define CONFIG_PRORES_DECODER 1\n" if f == header else "x")
+    temp = tmp_path / "runner-temp"
+    temp.mkdir()
+    env = {**os.environ, "RUNNER_TEMP": temp.as_posix()}
+    subprocess.run([shutil.which("bash"), "-e", "-c", run], cwd=work, check=True, env=env)
+    assert header.read_text() == "#define CONFIG_PRORES_DECODER 1\n"
+    assert not (work / "_build/RV_DEPS_OIIO").exists() and not (work / "_build/_deps").exists()
+
+
+def test_linux_cleanup_without_ffmpeg_header_still_succeeds(tmp_path):
+    import os
+
+    import yaml
+
+    tree = _patched_tree(tmp_path, (PATCH_DIR, LINUX_PATCH_DIR))
+    doc = yaml.safe_load((tree / ".github/actions/build-linux/action.yml").read_text(encoding="utf-8"))
+    run = next(s["run"] for s in doc["runs"]["steps"] if s.get("name") == "Free some spaces for the install steps")
+    work = tmp_path / "work"
+    (work / "_build/RV_DEPS_OIIO").mkdir(parents=True)
+    env = {**os.environ, "RUNNER_TEMP": tmp_path.as_posix()}
+    subprocess.run([shutil.which("bash"), "-e", "-c", run], cwd=work, check=True, env=env)
+    assert not (work / "_build/RV_DEPS_FFMPEG").exists() and not (work / "_build/RV_DEPS_OIIO").exists()
+
+
+def test_macos_cache_key_does_not_cover_linux_patches():
+    assert LINUX_PATCH_DIR.parent == PATCH_DIR.parent and LINUX_PATCH_DIR.name != PATCH_DIR.name
+    assert list(LINUX_PATCH_DIR.glob("*.patch")) and not list(PATCH_DIR.glob("*linux*"))

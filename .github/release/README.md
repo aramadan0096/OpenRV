@@ -95,6 +95,11 @@ build time:
 4. Revert the scratch change, commit only the patch, and delete the macOS dependency caches (see
    the rule above).
 
+A patch that only touches the Linux build goes in `.github/release/patches-linux/` instead. Only
+the Linux job applies it, after `patches/`. Keeping it out of `patches/` keeps it out of the macOS
+cache key, so Linux work never forces a cold Mac rebuild (Intel ≈ 4 h 15 min). For the same reason,
+avoid Linux-only changes to `release-options.cmake`.
+
 ## Moving to a new upstream release line
 
 When upstream opens a new release line (e.g. `RB-4.2.X-…`):

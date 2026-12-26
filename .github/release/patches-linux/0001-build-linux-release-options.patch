@@ -1,0 +1,37 @@
+Why: the studio's Linux package (Rocky 9, decided 2026-12-27) needs the same codec settings and
+DeckLink plugin as the other packages, and the codec check after the build. Upstream's
+build-linux action passes a fixed set of -D flags and, before installing, deletes
+_build/RV_DEPS_* to free disk space, which includes the FFmpeg header the check reads. This:
+  - adds -C "$RV_CMAKE_INITIAL_CACHE" to configure (only when RV_CMAKE_INITIAL_CACHE is set),
+    the same way patch 0002 does for the Windows and macOS actions;
+  - keeps _build/RV_DEPS_FFMPEG/src/config_components.h through that cleanup.
+Linux-only, kept out of patches/ so the macOS dependency cache key (which hashes
+patches/*.patch) doesn't change. Upstream CI never sets the variable: no behaviour change.
+Keep while the studio builds Linux packages with non-default codec settings.
+
+diff --git a/.github/actions/build-linux/action.yml b/.github/actions/build-linux/action.yml
+index 461acc2..dcc09b6 100644
+--- a/.github/actions/build-linux/action.yml
++++ b/.github/actions/build-linux/action.yml
+@@ -264,7 +264,7 @@ runs:
+       run: |
+         cmake --version
+         export QT_HOME=/__w/OpenRV/OpenRV/deps/Qt/${{ inputs.qt-version}}/gcc_64
+-        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }}
++        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }} ${RV_CMAKE_INITIAL_CACHE:+-C "$RV_CMAKE_INITIAL_CACHE"}
+       shell: bash
+ 
+     - name: Build OpenRV dependencies
+@@ -281,8 +281,12 @@ runs:
+ 
+     - name: Free some spaces for the install steps
+       run: |
++        ffmpeg_header=_build/RV_DEPS_FFMPEG/src/config_components.h
++        kept="${RUNNER_TEMP:-/tmp}/ffmpeg-config_components.h"
++        if [ -f "$ffmpeg_header" ]; then cp "$ffmpeg_header" "$kept"; fi
+         rm -rf _build/RV_DEPS_*
+         rm -rf _build/_deps
++        if [ -f "$kept" ]; then mkdir -p "$(dirname "$ffmpeg_header")" && mv "$kept" "$ffmpeg_header"; fi
+       shell: bash
+ 
+     - name: Install OpenRV
