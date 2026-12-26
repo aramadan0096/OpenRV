@@ -1,13 +1,14 @@
 # Studio release builds
 
 The `Studio Release Builds` workflow (`.github/workflows/release-builds.yml`) builds OpenRV from
-upstream's stable `RB-4.1.X-VFX2025` line and produces three packages:
+upstream's stable `RB-4.1.X-VFX2025` line and produces four packages:
 
 | Package | Runner | Runs on |
 |---|---|---|
 | `OpenRV-<version>-windows-x86_64.zip` | `windows-2022` | Windows 10+ |
 | `OpenRV-<version>-macos-arm64.dmg` | `macos-15` | macOS 11+ (Apple Silicon) |
 | `OpenRV-<version>-macos-x86_64.dmg` | `macos-15-intel` | macOS 11+ (Intel) |
+| `OpenRV-<version>-linux-rocky9-x86_64.tar.gz` | `ubuntu-latest` + `rockylinux:9` container | Rocky/Alma/RHEL 9 (x86_64) |
 
 Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
 
@@ -99,6 +100,28 @@ A patch that only touches the Linux build goes in `.github/release/patches-linux
 the Linux job applies it, after `patches/`. Keeping it out of `patches/` keeps it out of the macOS
 cache key, so Linux work never forces a cold Mac rebuild (Intel ≈ 4 h 15 min). For the same reason,
 avoid Linux-only changes to `release-options.cmake`.
+
+## Linux
+
+The `linux` job builds in upstream's `amd64/rockylinux:9` container through upstream's
+`build-linux` action (with `patches-linux/`), installs NDI's latest 6.x SDK for Linux, and packages
+`_install` with `package_linux.py`. There is no Linux dependency cache, as upstream: a Linux build
+takes about 1.5–2 h, in parallel with the Macs.
+
+The `linux-smoke` job is the run gate. It unpacks the tarball on a bare **Rocky Linux 9.0** (repos
+pinned to the 9.0 vault, no EPEL or CRB), installs `linux-runtime-packages.txt`, and fails if `ldd`
+finds a missing library or `bin/rv -version` can't start headless. Passing on 9.0 means the package
+runs on every 9.x. Two lists decide what artists' machines need:
+
+- `linux-runtime-packages.txt`: packages from Rocky 9 BaseOS/AppStream that the machine installs.
+  The release notes print them as one `dnf install` line.
+- `linux-bundled-libs.txt`: libraries the package carries in `lib/` because Rocky 9 ships them only
+  in EPEL or CRB, which managed RHEL machines often can't enable. `package_linux.py` refuses
+  graphics driver, display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
+
+When the gate reports `libfoo.so.N not found`, run `dnf provides '*/libfoo.so.N'` on Rocky 9.0:
+if BaseOS or AppStream provides it, add that package to the runtime list; otherwise add the soname
+to the bundled list. Neither list is in the macOS cache key.
 
 ## Moving to a new upstream release line
 

@@ -1,0 +1,4 @@
+# Libraries the Linux package carries in lib/ (one soname per line) because Rocky 9.0 ships them
+# only outside BaseOS and AppStream (EPEL, CRB). package_linux.py copies them from the build
+# container's /usr/lib64. Never list graphics driver, display or C runtime libraries.
+# Filled from the linux-smoke run gate's "not found" list (see README › Linux).

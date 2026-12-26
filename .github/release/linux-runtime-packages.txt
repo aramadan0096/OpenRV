@@ -1,0 +1,31 @@
+# Rocky/Alma/RHEL 9 packages (BaseOS and AppStream only) a machine needs to run the Linux package.
+# The linux-smoke run gate installs exactly these on Rocky 9.0; the release notes print them as a
+# dnf install line. Corrected from the gate's output (see README › Linux).
+tcsh
+mesa-libGL
+mesa-libGLU
+mesa-libEGL
+libglvnd-glx
+libX11
+libXext
+libXrender
+libXi
+libXrandr
+libXcursor
+libXcomposite
+libXdamage
+libXtst
+libXxf86vm
+libxkbcommon
+libxkbcommon-x11
+libxkbfile
+xcb-util-wm
+xcb-util-image
+xcb-util-keysyms
+xcb-util-renderutil
+fontconfig
+freetype
+alsa-lib
+pulseaudio-libs
+nss
+libatomic

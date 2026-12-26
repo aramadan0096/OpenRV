@@ -180,3 +180,26 @@ def test_cli_version_publish_off_default_branch_exits_1(tmp_path, capsys):
     rc = main(["version", "--event-name", "workflow_dispatch", "--ref-type", "branch", "--ref-name", "x",
                "--sha", "a" * 40, "--cmakelists", str(cm), "--publish", "true", "--default-branch", "studio/4.1"])
     assert rc == 1 and "default branch" in capsys.readouterr().out
+
+
+def test_notes_cover_linux():
+    n = render_notes("v4.1.0-1", "4.1.0", "b", "s", [], macos_min="11.0", linux_packages=["tcsh", "mesa-libGL"])
+    assert "linux-rocky9-x86_64.tar.gz" in n and "bin/rv" in n and "Rocky, Alma or RHEL 9" in n
+    assert "dnf install tcsh mesa-libGL" in n
+    assert n.index("## Installing") < n.index("**Linux:**") < n.index("## Video output")
+
+
+def test_cli_notes_reads_linux_packages_and_several_patch_dirs(tmp_path):
+    shared, linux = tmp_path / "patches", tmp_path / "patches-linux"
+    for d, name in ((shared, "0001-a.patch"), (linux, "0001-build-linux.patch")):
+        d.mkdir()
+        (d / name).write_text("")
+    pk = tmp_path / "pk.txt"
+    pk.write_text("# runtime\ntcsh\nmesa-libGL\n")
+    out = tmp_path / "n.md"
+    rc = main(["notes", "--version", "v", "--upstream-version", "4.1.0", "--upstream-branch", "b", "--sha", "s",
+               "--patch-dir", str(shared), str(linux), "--out", str(out), "--macos-min", "11.0",
+               "--linux-packages-file", str(pk)])
+    text = out.read_text(encoding="utf-8")
+    assert rc == 0 and "dnf install tcsh mesa-libGL" in text
+    assert "0001-a.patch" in text and "0001-build-linux.patch" in text

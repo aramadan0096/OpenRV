@@ -72,7 +72,7 @@ def release_plan(
 
 def render_notes(
     version: str, upstream: str, upstream_branch: str, sha: str, patches: list[str], *,
-    macos_min: str, bigsur_floor: bool = True,
+    macos_min: str, bigsur_floor: bool = True, linux_packages: list[str] | None = None,
 ) -> str:
     patch_lines = "\n".join(f"- `{p}`" for p in patches) if patches else ""
     patch_section = (
@@ -83,6 +83,11 @@ def render_notes(
         f" (deployment target {macos_min}), on Intel and Apple Silicon"
         if bigsur_floor
         else f"macOS packages need the build runner's macOS (15); the macOS {macos_min.split('.')[0]} floor is not enabled in this build"
+    )
+    linux_deps = (
+        " Install the system packages it needs first (standard BaseOS/AppStream repos):\n\n"
+        f"    sudo dnf install {' '.join(linux_packages)}"
+        if linux_packages else ""
     )
     return f"""# OpenRV {version}
 
@@ -105,6 +110,9 @@ launch needs right-click › Open (then Open again). Alternatively run:
 
 **Windows:** unzip anywhere and run `bin\\rv.exe`. If SmartScreen warns, click
 More info › Run anyway.
+
+**Linux:** for Rocky, Alma or RHEL 9 (x86_64). Extract the `linux-rocky9-x86_64.tar.gz`
+anywhere and run `bin/rv`.{linux_deps}
 
 Verify downloads against `SHA256SUMS.txt`.
 
@@ -147,10 +155,11 @@ def main(argv: list[str] | None = None) -> int:
     pn.add_argument("--upstream-version", required=True)
     pn.add_argument("--upstream-branch", required=True)
     pn.add_argument("--sha", required=True)
-    pn.add_argument("--patch-dir", required=True, type=Path)
+    pn.add_argument("--patch-dir", required=True, type=Path, nargs="+", help="patches/, then patches-linux/")
     pn.add_argument("--out", required=True, type=Path)
     pn.add_argument("--bigsur-floor", choices=["true", "false"], default="true")
     pn.add_argument("--macos-min", required=True, help="the workflow's MACOS_MIN_VERSION")
+    pn.add_argument("--linux-packages-file", type=Path, help="linux-runtime-packages.txt")
 
     args = parser.parse_args(argv)
     try:
@@ -163,10 +172,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             _write_outputs({**plan, "upstream_version": upstream})
         else:
-            patches = sorted(p.name for p in args.patch_dir.glob("*.patch"))
+            patches = [p.name for d in args.patch_dir for p in sorted(d.glob("*.patch"))]
+            linux_packages = None
+            if args.linux_packages_file:
+                from package_linux import read_list  # same list format as the bundled-libs file
+
+                linux_packages = read_list(args.linux_packages_file)
             notes = render_notes(
                 args.version, args.upstream_version, args.upstream_branch, args.sha, patches,
                 macos_min=args.macos_min, bigsur_floor=args.bigsur_floor == "true",
+                linux_packages=linux_packages,
             )
             args.out.write_text(notes, encoding="utf-8")
     except ValueError as e:
