@@ -5,7 +5,7 @@ SDKs, and otherwise just warns, so a broken SDK install would ship a package wit
 On macOS it also reads the minimum macOS of the bundled libndi.dylib: the library is prebuilt by
 NDI, so it can break the Big Sur floor before stage 2 checks RV's own binaries.
 
-Usage: check_output_plugins.py --root _install --platform windows [--require-decklink]
+Usage: check_output_plugins.py --root _install --platform windows|linux [--require-decklink]
        check_output_plugins.py --root _install/RV.app/Contents --platform macos
                                [--require-decklink] [--max-minos 11.0]
 Exit: 0 all present; 1 something missing or libndi too new; 2 --root not found.
@@ -20,8 +20,10 @@ from verify_macos import _run, check_info, parse_otool_l
 LAYOUT = {
     "windows": {"plugins": "plugins/Output", "ndi_runtime": "bin/Processing.NDI.Lib.x64.dll"},
     "macos": {"plugins": "PlugIns/Output", "ndi_runtime": "lib/libndi.dylib"},
+    # Linux keeps upstream's legacy lowercase plugins dir; libndi carries its version in the name.
+    "linux": {"plugins": "plugins/Output", "ndi_runtime": "lib/libndi.so*"},
 }
-PLUGIN_SUFFIXES = {"windows": (".dll",), "macos": (".dylib", ".so")}
+PLUGIN_SUFFIXES = {"windows": (".dll",), "macos": (".dylib", ".so"), "linux": (".so",)}
 
 
 def missing_items(root: Path, platform: str, require_decklink: bool) -> List[str]:
@@ -32,7 +34,7 @@ def missing_items(root: Path, platform: str, require_decklink: bool) -> List[str
         for name in plugins
         if not any((root / layout["plugins"] / f"{name}{s}").is_file() for s in PLUGIN_SUFFIXES[platform])
     ]
-    if not (root / layout["ndi_runtime"]).is_file():
+    if not any(p.is_file() for p in root.glob(layout["ndi_runtime"])):
         missing.append(f"NDI runtime library ({layout['ndi_runtime']})")
     return missing
 

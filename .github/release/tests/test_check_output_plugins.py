@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+
+import pytest
 
 from check_output_plugins import main, missing_items, ndi_minos_errors
 
@@ -13,6 +16,7 @@ def _tree(root: Path, files: list[str]) -> Path:
 
 WIN_FULL = ["plugins/Output/NDI.dll", "plugins/Output/BlackMagicDevices.dll", "bin/Processing.NDI.Lib.x64.dll"]
 MAC_FULL = ["PlugIns/Output/NDI.dylib", "PlugIns/Output/BlackMagicDevices.so", "lib/libndi.dylib"]
+LINUX_FULL = ["plugins/Output/NDI.so", "plugins/Output/BlackMagicDevices.so", "lib/libndi.so.6"]
 
 
 def test_windows_complete_tree_passes(tmp_path):
@@ -71,3 +75,25 @@ def test_cli_passes_complete_tree(tmp_path, capsys):
     root = _tree(tmp_path, WIN_FULL)
     assert main(["--root", str(root), "--platform", "windows", "--require-decklink"]) == 0
     assert "::error::" not in capsys.readouterr().out
+
+
+def test_linux_complete_tree_passes(tmp_path):
+    assert missing_items(_tree(tmp_path, LINUX_FULL), "linux", require_decklink=True) == []
+
+
+def test_linux_missing_ndi_runtime_is_reported(tmp_path):
+    root = _tree(tmp_path, [f for f in LINUX_FULL if "libndi" not in f])
+    missing = missing_items(root, "linux", require_decklink=True)
+    assert len(missing) == 1 and "libndi.so" in missing[0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="case-insensitive filesystem; prepare runs this on Linux")
+def test_linux_plugins_dir_is_lowercase(tmp_path):
+    root = _tree(tmp_path, ["PlugIns/Output/NDI.so", "PlugIns/Output/BlackMagicDevices.so", "lib/libndi.so.6"])
+    missing = missing_items(root, "linux", require_decklink=True)
+    assert len(missing) == 2 and all("plugins/Output" in m for m in missing)
+
+
+def test_cli_linux_passes_complete_tree(tmp_path, capsys):
+    assert main(["--root", str(_tree(tmp_path, LINUX_FULL)), "--platform", "linux", "--require-decklink"]) == 0
+    assert "NDI, BlackMagicDevices" in capsys.readouterr().out
