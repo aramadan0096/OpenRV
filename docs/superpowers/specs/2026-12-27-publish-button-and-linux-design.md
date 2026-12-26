@@ -1,6 +1,6 @@
 # Release builds: a publish button, and a Linux (Rocky 9) package
 
-Status: draft · 2026-12-27 · builder check done
+Status: approved · 2026-12-27
 
 Extends [2026-12-10-release-builds-design.md](2026-12-10-release-builds-design.md) and
 [2026-12-25-video-output-design.md](2026-12-25-video-output-design.md). Every constraint there still holds: upstream
