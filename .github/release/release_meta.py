@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Release metadata for the studio release workflow.
 
-`version` computes the package version from the git ref and the tagged CMakeLists.txt.
+`version` computes the package version from the git ref and the tagged CMakeLists.txt, and decides
+whether this run publishes a release (a tag push, or the Run workflow "Publish release" box) and
+under which tag.
 `notes` renders the GitHub Release body.
 """
 from __future__ import annotations
@@ -11,6 +13,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Iterable
 
 TAG_RE = re.compile(r"^studio-v(\d+\.\d+\.\d+)-(\d+)$")
 _VERSION_PARTS = ("RV_MAJOR_VERSION", "RV_MINOR_VERSION", "RV_REVISION_NUMBER")
@@ -44,6 +47,27 @@ def compute_version(ref_type: str, ref_name: str, sha: str, upstream: str) -> st
             f"Tag version {m.group(1)} does not match the tagged CMakeLists.txt version {upstream}"
         )
     return ref_name[len("studio-"):]
+
+
+def next_build_number(tags: Iterable[str], upstream: str) -> int:
+    numbers = [int(m.group(2)) for m in map(TAG_RE.match, tags) if m and m.group(1) == upstream]
+    return max(numbers, default=0) + 1
+
+
+def release_plan(
+    event: str, ref_type: str, ref_name: str, sha: str, upstream: str,
+    publish: bool, default_branch: str, tags: Iterable[str],
+) -> dict[str, str]:
+    if event == "push":
+        return {"version": compute_version(ref_type, ref_name, sha, upstream), "tag": ref_name, "publish": "true"}
+    if publish:
+        if ref_type != "branch" or ref_name != default_branch:
+            raise ValueError(
+                f"Publish release only works on the default branch '{default_branch}'; this run is on '{ref_name}'"
+            )
+        n = next_build_number(tags, upstream)
+        return {"version": f"v{upstream}-{n}", "tag": f"studio-v{upstream}-{n}", "publish": "true"}
+    return {"version": compute_version(ref_type, ref_name, sha, upstream), "tag": "", "publish": "false"}
 
 
 def render_notes(
@@ -113,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
     pv.add_argument("--ref-name", required=True)
     pv.add_argument("--sha", required=True)
     pv.add_argument("--cmakelists", required=True, type=Path)
+    pv.add_argument("--event-name", default="workflow_dispatch", help="GITHUB_EVENT_NAME")
+    pv.add_argument("--publish", choices=["true", "false"], default="false", help="the Publish release box")
+    pv.add_argument("--default-branch", default="", help="the repository's default branch")
+    pv.add_argument("--tags-file", type=Path, help="existing tag names, one per line")
 
     pn = sub.add_parser("notes")
     pn.add_argument("--version", required=True)
@@ -128,8 +156,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "version":
             upstream = upstream_version(args.cmakelists.read_text(encoding="utf-8"))
-            version = compute_version(args.ref_type, args.ref_name, args.sha, upstream)
-            _write_outputs({"version": version, "upstream_version": upstream})
+            tags = args.tags_file.read_text(encoding="utf-8").split() if args.tags_file else []
+            plan = release_plan(
+                args.event_name, args.ref_type, args.ref_name, args.sha, upstream,
+                args.publish == "true", args.default_branch, tags,
+            )
+            _write_outputs({**plan, "upstream_version": upstream})
         else:
             patches = sorted(p.name for p in args.patch_dir.glob("*.patch"))
             notes = render_notes(

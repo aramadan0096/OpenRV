@@ -1,6 +1,6 @@
 import pytest
 
-from release_meta import compute_version, main, render_notes, upstream_version
+from release_meta import compute_version, main, next_build_number, release_plan, render_notes, upstream_version
 
 CMAKE = (
     'SET(RV_MAJOR_VERSION "4" CACHE STRING "x")\n'
@@ -61,6 +61,7 @@ def test_cli_version_writes_github_output(tmp_path, monkeypatch):
     assert rc == 0
     text = out.read_text()
     assert "version=v4.1.0-2\n" in text and "upstream_version=4.1.0\n" in text
+    assert "publish=false\n" in text and "tag=\n" in text
 
 
 def test_cli_version_bad_tag_exits_1(tmp_path, capsys):
@@ -116,3 +117,66 @@ def test_notes_cover_video_output_and_ndi_notice():
     assert "Blackmagic Desktop Video 15.0 or newer" in n  # RV is built with the 15.0 SDK
     assert "NDI® is a registered trademark of Vizrt NDI AB." in n and "https://ndi.video/" in n
     assert n.index("## Installing") < n.index("## Video output")
+
+
+def test_next_build_number_empty():
+    assert next_build_number([], "4.1.0") == 1
+
+
+def test_next_build_number_takes_highest_for_this_version():
+    tags = ["studio-v4.1.0-1", "studio-v4.1.0-3", "studio-v4.0.2-9", "studio-4.1.0-7", "studio-v4.1.0-x", "v4.1.0"]
+    assert next_build_number(tags, "4.1.0") == 4
+
+
+def test_publish_from_default_branch_plans_next_tag():
+    p = release_plan("workflow_dispatch", "branch", "studio/4.1", "abcdef1234", "4.1.0", True, "studio/4.1",
+                     ["studio-v4.1.0-1"])
+    assert p == {"version": "v4.1.0-2", "tag": "studio-v4.1.0-2", "publish": "true"}
+
+
+def test_publish_refused_off_default_branch():
+    with pytest.raises(ValueError, match="default branch 'studio/4.1'"):
+        release_plan("workflow_dispatch", "branch", "feature/x", "abcdef1234", "4.1.0", True, "studio/4.1", [])
+
+
+def test_publish_refused_on_tag_ref_dispatch():
+    with pytest.raises(ValueError):
+        release_plan("workflow_dispatch", "tag", "studio-v4.1.0-1", "abcdef1234", "4.1.0", True, "studio/4.1", [])
+
+
+def test_unticked_dispatch_publishes_nothing():
+    p = release_plan("workflow_dispatch", "branch", "studio/4.1", "abcdef1234", "4.1.0", False, "studio/4.1", [])
+    assert p == {"version": "4.1.0-dev-abcdef1", "tag": "", "publish": "false"}
+
+
+def test_unticked_dispatch_on_tag_ref_builds_tag_version_without_publishing():
+    p = release_plan("workflow_dispatch", "tag", "studio-v4.1.0-1", "abcdef1234", "4.1.0", False, "studio/4.1", [])
+    assert p == {"version": "v4.1.0-1", "tag": "", "publish": "false"}
+
+
+def test_tag_push_publishes_that_tag():
+    p = release_plan("push", "tag", "studio-v4.1.0-2", "abcdef1234", "4.1.0", False, "studio/4.1", [])
+    assert p == {"version": "v4.1.0-2", "tag": "studio-v4.1.0-2", "publish": "true"}
+
+
+def test_cli_version_publish_writes_tag_and_publish(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    cm = tmp_path / "CMakeLists.txt"
+    cm.write_text(CMAKE)
+    tags = tmp_path / "tags.txt"
+    tags.write_text("studio-v4.1.0-1\n")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    rc = main(["version", "--event-name", "workflow_dispatch", "--ref-type", "branch", "--ref-name", "studio/4.1",
+               "--sha", "a" * 40, "--cmakelists", str(cm), "--publish", "true",
+               "--default-branch", "studio/4.1", "--tags-file", str(tags)])
+    assert rc == 0
+    text = out.read_text()
+    assert "tag=studio-v4.1.0-2\n" in text and "publish=true\n" in text and "version=v4.1.0-2\n" in text
+
+
+def test_cli_version_publish_off_default_branch_exits_1(tmp_path, capsys):
+    cm = tmp_path / "CMakeLists.txt"
+    cm.write_text(CMAKE)
+    rc = main(["version", "--event-name", "workflow_dispatch", "--ref-type", "branch", "--ref-name", "x",
+               "--sha", "a" * 40, "--cmakelists", str(cm), "--publish", "true", "--default-branch", "studio/4.1"])
+    assert rc == 1 and "default branch" in capsys.readouterr().out
