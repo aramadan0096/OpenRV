@@ -21,22 +21,31 @@ Design: `docs/superpowers/specs/2026-12-10-release-builds-design.md`.
 
 ## Cutting a release
 
-1. On `studio/4.1`, start a manual run (Actions › Studio Release Builds › Run workflow). It
-   builds all three packages as workflow artifacts and publishes nothing. It also warms the
-   dependency cache that the tag build will reuse.
-2. When it's green, tag and push:
+Actions › Studio Release Builds › Run workflow, on the default branch (`studio/4.1`), with
+**Publish release** ticked. The run builds every package and, only when every build and check
+passes, tags the built commit `studio-v<X.Y.Z>-<n>` and publishes a GitHub Release with the
+packages, `SHA256SUMS.txt` and generated notes. `<X.Y.Z>` comes from `CMakeLists.txt`; `<n>` is one
+more than the highest existing `studio-v<X.Y.Z>-*` tag, so it counts studio rebuilds of the same
+upstream version. The number is chosen when the run starts but the tag is created only at the
+end, so a failed run uses up no number. Re-running a failed publish job replaces the assets.
 
-   ```sh
-   git tag studio-v<X.Y.Z>-<n>      # e.g. studio-v4.1.0-1; X.Y.Z must match CMakeLists.txt
-   git push origin studio-v<X.Y.Z>-<n>
-   ```
+- Unticked, Run workflow builds the packages as workflow artifacts and publishes nothing.
+- Ticked on any other branch, the first job stops within minutes and nothing is published.
+- A publishing run needs the `DECKLINK_SDK_URL` secret, so a release never lacks DeckLink output.
+- If the tag already exists on a different commit (say, pushed by hand during the build), the
+  publish job stops before creating anything.
 
-   `<n>` counts studio rebuilds of the same upstream version. Any tag starting with `studio-`
-   starts the workflow, and the first job rejects it within minutes if it's malformed
-   (e.g. `studio-4.1.0`, missing the `v`) or if its version doesn't match the tagged
-   `CMakeLists.txt`. Delete a rejected tag with `git push origin :refs/tags/<tag>`.
-3. The tag run publishes a GitHub Release with the three packages, `SHA256SUMS.txt` and
-   generated notes. Re-running it replaces the assets.
+Alternatively, tag and push by hand:
+
+```sh
+git tag studio-v<X.Y.Z>-<n>      # e.g. studio-v4.1.0-1; X.Y.Z must match CMakeLists.txt
+git push origin studio-v<X.Y.Z>-<n>
+```
+
+The tag run publishes the commit it tags, on any branch. Any tag starting with `studio-` starts
+the workflow, and the first job rejects it within minutes if it's malformed (e.g. `studio-4.1.0`,
+missing the `v`) or if its version doesn't match the tagged `CMakeLists.txt`. Delete a rejected
+tag with `git push origin :refs/tags/<tag>`.
 
 ## Syncing with upstream
 
@@ -47,7 +56,7 @@ git rebase upstream/RB-4.1.X-VFX2025
 git push --force-with-lease origin studio/4.1
 ```
 
-Then do a manual run before tagging. A build-time patch that no longer applies fails the
+Then do a run without Publish release before publishing. A build-time patch that no longer applies fails the
 `prepare` job within minutes (`test_build_patches.py`) and names the patch. When upstream
 backports a fix that a patch carries, delete that patch.
 
@@ -140,8 +149,8 @@ plugins" step fails the job when a plugin or NDI's runtime library is missing fr
 **DeckLink.** Blackmagic's SDK download sits behind a sign-up form and its links expire within hours,
 so the zip is hosted by the studio. Each build job's "Fetch Blackmagic DeckLink SDK" step downloads it
 from the secret `DECKLINK_SDK_URL` (a Dropbox link ending in `dl=1`, so Dropbox sends the file rather
-than a preview page) and checks its SHA-256. Without the secret, manual runs build without DeckLink
-and post a notice; tag builds fail, so a release never silently lacks it. To move to a new SDK:
+than a preview page) and checks its SHA-256. Without the secret, runs that publish nothing build without DeckLink
+and post a notice; publishing runs fail, so a release never silently lacks it. To move to a new SDK:
 
 1. Download the new `Blackmagic_DeckLink_SDK_<version>.zip` from Blackmagic and upload it in place of
    the old one (or update the secret with the new link). Never commit it: this fork is public.

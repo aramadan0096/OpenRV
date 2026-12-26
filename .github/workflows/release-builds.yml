@@ -16,6 +16,10 @@ on:
         type: choice
         options: ["false", "true"]
         default: "false"
+      publish:
+        description: "Publish a GitHub release (default branch only)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +41,8 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       upstream_version: ${{ steps.meta.outputs.upstream_version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -57,12 +63,24 @@ jobs:
           actionlint .github/workflows/release-builds.yml
           shellcheck .github/release/*.sh
 
+      - name: List studio tags
+        # The Publish release box tags studio-v<X.Y.Z>-<n+1>; the tag itself is created by publish.
+        run: >-
+          git ls-remote --tags --refs origin 'refs/tags/studio-v*'
+          | sed 's#.*refs/tags/##' > "$RUNNER_TEMP/studio-tags.txt"
+
       - name: Compute version
         id: meta
+        env:
+          PUBLISH: ${{ inputs.publish || false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: >-
           python .github/release/release_meta.py version
+          --event-name "$GITHUB_EVENT_NAME"
           --ref-type "$GITHUB_REF_TYPE" --ref-name "$GITHUB_REF_NAME"
           --sha "$GITHUB_SHA" --cmakelists CMakeLists.txt
+          --publish "$PUBLISH" --default-branch "$DEFAULT_BRANCH"
+          --tags-file "$RUNNER_TEMP/studio-tags.txt"
 
   windows:
     name: Windows x86_64
@@ -93,13 +111,14 @@ jobs:
         run: bash .github/release/fetch-prores-sdk.sh "$RUNNER_TEMP/prores-sdk"
 
       - name: Fetch Blackmagic DeckLink SDK
-        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; tag builds fail without
+        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; release builds fail without
         # it. The secret is set only on this step, so it never reaches the build's environment.
         shell: bash
         env:
           DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
           DECKLINK_SDK_VERSION: ${{ vars.DECKLINK_SDK_VERSION }}
           DECKLINK_SDK_SHA256: ${{ vars.DECKLINK_SDK_SHA256 }}
+          RELEASE_BUILD: ${{ needs.prepare.outputs.publish }}
         run: bash .github/release/fetch-decklink-sdk.sh "$RUNNER_TEMP/decklink-sdk"
 
       - name: Install NDI SDK
@@ -191,13 +210,14 @@ jobs:
         run: python3 .github/release/apply_patches.py .github/release/patches
 
       - name: Fetch Blackmagic DeckLink SDK
-        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; tag builds fail without
+        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; release builds fail without
         # it. The secret is set only on this step, so it never reaches the build's environment.
         shell: bash
         env:
           DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
           DECKLINK_SDK_VERSION: ${{ vars.DECKLINK_SDK_VERSION }}
           DECKLINK_SDK_SHA256: ${{ vars.DECKLINK_SDK_SHA256 }}
+          RELEASE_BUILD: ${{ needs.prepare.outputs.publish }}
         run: bash .github/release/fetch-decklink-sdk.sh "$RUNNER_TEMP/decklink-sdk"
 
       - name: Install NDI SDK
@@ -331,7 +351,8 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [prepare, windows, macos]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/studio-v')
+    # A studio-v* tag push, or Run workflow with Publish release ticked on the default branch (see prepare).
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -360,10 +381,26 @@ jobs:
           --patch-dir .github/release/patches --out notes.md
           --bigsur-floor "$BIGSUR_FLOOR" --macos-min "$MACOS_MIN_VERSION"
 
+      - name: Check the tag is free or already on this commit
+        # Guards against a tag pushed by hand while this run was building.
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            git fetch --quiet --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+            target=$(git rev-parse "$TAG^{commit}")
+            if [ "$target" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $TAG already exists on another commit ($target), not the one built ($GITHUB_SHA)"
+              exit 1
+            fi
+          fi
+
       - name: Create or update the release
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          # Creates the tag on the commit that was built, not on the branch head hours later.
+          target_commitish: ${{ github.sha }}
           name: OpenRV ${{ needs.prepare.outputs.version }}
           body_path: notes.md
           files: dist/*

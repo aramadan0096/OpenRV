@@ -4,11 +4,11 @@
 #
 # Usage: fetch-decklink-sdk.sh <dest-dir>
 # Env:   DECKLINK_SDK_URL     repository secret; a direct download link to the SDK zip
-#                             (a Dropbox link needs dl=1). Empty: skip, except on tag builds.
+#                             (a Dropbox link needs dl=1). Empty: skip, except on release builds.
 #        DECKLINK_SDK_VERSION optional repository variable, e.g. 15.0 (default). Upstream's plugin needs
 #                             15.0 or newer (commit 48b42f01); its build guide still names 14.1.
 #        DECKLINK_SDK_SHA256  optional repository variable; SHA-256 of the zip (default: the 15.0 zip).
-#        GITHUB_REF_TYPE      set by GitHub Actions; "tag" for release builds.
+#        RELEASE_BUILD        "true" when this run publishes a release (prepare's publish output).
 #        GITHUB_ENV           set by GitHub Actions.
 #
 # The SDK must never be committed: this fork is public. Never echo the URL.
@@ -17,7 +17,7 @@ set -euo pipefail
 dest=${1:?usage: fetch-decklink-sdk.sh <dest-dir>}
 
 if [ -z "${DECKLINK_SDK_URL:-}" ]; then
-  if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+  if [ "${RELEASE_BUILD:-}" = "true" ]; then
     echo "::error::DECKLINK_SDK_URL secret not set: a release build must include DeckLink output"
     exit 1
   fi

@@ -1,6 +1,10 @@
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -23,13 +27,77 @@ def test_least_privilege():
     assert all("permissions" not in j for n, j in WF["jobs"].items() if n != "publish")
 
 
-def test_publish_overwrites_and_is_tag_only():
+def test_publish_input_is_an_unticked_boolean():
+    i = ON["workflow_dispatch"]["inputs"]["publish"]
+    assert i["type"] == "boolean" and i["default"] is False
+
+
+def test_prepare_plans_release_from_button_and_tags():
+    run = next(s for s in _steps("prepare") if s.get("id") == "meta")["run"]
+    for flag in ('--event-name "$GITHUB_EVENT_NAME"', "--publish", "--default-branch", "--tags-file"):
+        assert flag in run
+    assert "inputs.publish" in str(_steps("prepare"))
+    assert "default_branch" in str(_steps("prepare"))
+    outs = WF["jobs"]["prepare"]["outputs"]
+    assert outs["tag"] == "${{ steps.meta.outputs.tag }}" and outs["publish"] == "${{ steps.meta.outputs.publish }}"
+
+
+def test_publish_runs_on_plan_and_tags_built_commit():
     p = WF["jobs"]["publish"]
-    assert p["permissions"] == {"contents": "write"} and "refs/tags/studio-v" in p["if"]
-    assert set(p["needs"]) == {"prepare", "windows", "macos"}
+    assert p["if"] == "needs.prepare.outputs.publish == 'true'"
+    assert p["permissions"] == {"contents": "write"}
     rel = next(s for s in p["steps"] if s.get("uses", "").startswith("softprops/action-gh-release@"))
+    assert rel["with"]["tag_name"] == "${{ needs.prepare.outputs.tag }}"
+    assert rel["with"]["target_commitish"] == "${{ github.sha }}"
     assert rel["with"]["overwrite_files"] is True
-    assert rel["with"]["tag_name"] == "${{ github.ref_name }}"
+
+
+def _tag_guard():
+    return next(s for s in WF["jobs"]["publish"]["steps"] if "GITHUB_SHA" in s.get("run", "") and "TAG" in s.get("run", ""))
+
+
+def test_publish_guards_existing_tag_before_release():
+    steps = WF["jobs"]["publish"]["steps"]
+    rel = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("softprops/action-gh-release@"))
+    assert steps.index(_tag_guard()) < rel
+    assert _tag_guard()["env"]["TAG"] == "${{ needs.prepare.outputs.tag }}"
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.parametrize("case", ["absent", "same", "other"])
+def test_tag_guard_script(tmp_path, case):
+    """Runs the guard against a scratch origin: a tag on another commit must stop the release."""
+    origin, work = tmp_path / "origin", tmp_path / "work"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(tmp_path, "init", "-q", str(work))
+    for name in ("user.email", "user.name"):
+        _git(work, "config", name, "t")
+    _git(work, "commit", "-q", "--allow-empty", "-m", "a")
+    built = _git(work, "rev-parse", "HEAD")
+    _git(work, "commit", "-q", "--allow-empty", "-m", "b")
+    other = _git(work, "rev-parse", "HEAD")
+    _git(work, "remote", "add", "origin", origin.as_uri())
+    _git(work, "push", "-q", "origin", "HEAD:refs/heads/main")
+    if case != "absent":
+        _git(work, "tag", "studio-v4.1.0-2", built if case == "same" else other)
+        _git(work, "push", "-q", "origin", "refs/tags/studio-v4.1.0-2")
+        _git(work, "tag", "-d", "studio-v4.1.0-2")
+    _git(work, "checkout", "-q", built)
+    env = {**os.environ, "TAG": "studio-v4.1.0-2", "GITHUB_SHA": built}
+    res = subprocess.run([shutil.which("bash"), "-e", "-c", _tag_guard()["run"]], cwd=work, env=env,
+                         capture_output=True, text=True)
+    assert (res.returncode != 0) == (case == "other"), res.stdout + res.stderr
+    if case == "other":
+        assert "::error::" in res.stdout
+
+
+def test_decklink_fetch_knows_release_builds():
+    for job in ("windows", "macos"):
+        s = next(s for s in _steps(job) if "fetch-decklink-sdk.sh" in s.get("run", ""))
+        assert s["env"]["RELEASE_BUILD"] == "${{ needs.prepare.outputs.publish }}"
 
 
 def test_all_actions_pinned():
@@ -95,11 +163,6 @@ def test_stage1_release_is_prerelease_with_honest_notes():
     assert '--bigsur-floor "$BIGSUR_FLOOR"' in notes["run"]
     rel = next(s for s in p["steps"] if s.get("uses", "").startswith("softprops/action-gh-release@"))
     assert rel["with"]["prerelease"] == "${{ env.BIGSUR_FLOOR != 'true' }}"
-
-
-def test_publish_only_on_tag_push_not_dispatch():
-    cond = WF["jobs"]["publish"]["if"]
-    assert "github.event_name == 'push'" in cond and "refs/tags/studio-v" in cond
 
 
 def test_macos_checkout_depth_lets_paths_filter_diff():
@@ -186,6 +249,7 @@ def test_decklink_secret_only_reaches_its_fetch_steps():
             "DECKLINK_SDK_URL": "${{ secrets.DECKLINK_SDK_URL }}",
             "DECKLINK_SDK_VERSION": "${{ vars.DECKLINK_SDK_VERSION }}",
             "DECKLINK_SDK_SHA256": "${{ vars.DECKLINK_SDK_SHA256 }}",
+            "RELEASE_BUILD": "${{ needs.prepare.outputs.publish }}",
         }, job
         assert '"$RUNNER_TEMP/decklink-sdk"' in fetch["run"]
         assert steps.index(_step(job, "apply_patches.py")) < steps.index(fetch) < steps.index(_build(job)), job

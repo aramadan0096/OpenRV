@@ -12,16 +12,16 @@ SCRIPT = Path(__file__).resolve().parents[1] / "fetch-decklink-sdk.sh"
 BASH = shutil.which("bash")
 pytestmark = pytest.mark.skipif(BASH is None or shutil.which("curl") is None, reason="bash/curl not available")
 
-OWN_ENV = ("DECKLINK_SDK_URL", "DECKLINK_SDK_VERSION", "DECKLINK_SDK_SHA256", "GITHUB_REF_TYPE")
+OWN_ENV = ("DECKLINK_SDK_URL", "DECKLINK_SDK_VERSION", "DECKLINK_SDK_SHA256", "GITHUB_REF_TYPE", "RELEASE_BUILD")
 
 
-def _run(tmp_path, url=None, version=None, sha=None, ref_type=None, dest=None):
+def _run(tmp_path, url=None, version=None, sha=None, ref_type=None, dest=None, release=None):
     gh_env = tmp_path / "github_env"
     gh_env.write_text("")
     env = {k: v for k, v in os.environ.items() if k not in OWN_ENV}
     env["GITHUB_ENV"] = str(gh_env)
     for name, value in (("DECKLINK_SDK_URL", url), ("DECKLINK_SDK_VERSION", version),
-                        ("DECKLINK_SDK_SHA256", sha), ("GITHUB_REF_TYPE", ref_type)):
+                        ("DECKLINK_SDK_SHA256", sha), ("GITHUB_REF_TYPE", ref_type), ("RELEASE_BUILD", release)):
         if value is not None:
             env[name] = value
     res = subprocess.run([BASH, SCRIPT.as_posix(), dest or (tmp_path / "dest").as_posix()],
@@ -59,11 +59,18 @@ def test_no_secret_skips_quietly(tmp_path):
     assert "DECKLINK_SDK_URL" in res.stdout  # a ::notice:: says why DeckLink is off
 
 
-def test_tag_build_without_secret_fails(tmp_path):
-    # A release must never silently lack DeckLink output.
-    res, gh_env = _run(tmp_path, ref_type="tag")
+def test_release_build_without_secret_fails(tmp_path):
+    # A release (tag push or the Publish release box) must never silently lack DeckLink output.
+    res, gh_env = _run(tmp_path, release="true")
     assert res.returncode != 0 and "::error::" in res.stdout
     assert gh_env == ""
+
+
+def test_tag_ref_alone_is_not_a_release_build(tmp_path):
+    # A Run workflow on a tag ref with the box unticked publishes nothing, so it may build without DeckLink.
+    res, gh_env = _run(tmp_path, ref_type="tag")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert gh_env == "" and "::notice::" in res.stdout
 
 
 def test_downloads_and_exports_path(tmp_path):
