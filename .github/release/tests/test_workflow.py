@@ -95,7 +95,7 @@ def test_tag_guard_script(tmp_path, case):
 
 
 def test_decklink_fetch_knows_release_builds():
-    for job in ("windows", "macos"):
+    for job in ("windows", "macos", "linux"):
         s = next(s for s in _steps(job) if "fetch-decklink-sdk.sh" in s.get("run", ""))
         assert s["env"]["RELEASE_BUILD"] == "${{ needs.prepare.outputs.publish }}"
 
@@ -172,7 +172,7 @@ def test_macos_checkout_depth_lets_paths_filter_diff():
 
 
 def test_build_jobs_do_not_leak_generic_env_into_build():
-    for job in ("windows", "macos"):
+    for job in ("windows", "macos", "linux"):
         env = WF["jobs"][job].get("env", {})
         assert not {"VERSION", "ARCH"} & set(env), job
 
@@ -212,7 +212,8 @@ def test_prores_sdk_secret_only_reaches_the_fetch_step():
 
 
 def test_build_jobs_check_ffmpeg_codecs_after_build():
-    for job, build_ref in (("windows", "./.github/actions/build-windows"), ("macos", "./.github/actions/build-macos")):
+    for job, build_ref in (("windows", "./.github/actions/build-windows"), ("macos", "./.github/actions/build-macos"),
+                           ("linux", "./.github/actions/build-linux")):
         steps = _steps(job)
         check = next(s for s in steps if "check_ffmpeg_codecs.py" in s.get("run", ""))
         build = next(s for s in steps if s.get("uses") == build_ref)
@@ -237,12 +238,13 @@ def _step(job, needle, key="run"):
 
 
 def _build(job):
-    ref = {"windows": "./.github/actions/build-windows", "macos": "./.github/actions/build-macos"}[job]
+    ref = {"windows": "./.github/actions/build-windows", "macos": "./.github/actions/build-macos",
+           "linux": "./.github/actions/build-linux"}[job]
     return next(s for s in _steps(job) if s.get("uses") == ref)
 
 
 def test_decklink_secret_only_reaches_its_fetch_steps():
-    for job in ("windows", "macos"):
+    for job in ("windows", "macos", "linux"):
         steps = _steps(job)
         fetch = _step(job, "fetch-decklink-sdk.sh")
         assert fetch["env"] == {
@@ -254,7 +256,7 @@ def test_decklink_secret_only_reaches_its_fetch_steps():
         assert '"$RUNNER_TEMP/decklink-sdk"' in fetch["run"]
         assert steps.index(_step(job, "apply_patches.py")) < steps.index(fetch) < steps.index(_build(job)), job
     raw = (ROOT / ".github/workflows/release-builds.yml").read_text(encoding="utf-8")
-    assert raw.count("secrets.DECKLINK_SDK_URL") == 2 and raw.count("secrets.") == 3
+    assert raw.count("secrets.DECKLINK_SDK_URL") == 3 and raw.count("secrets.") == 4
 
 
 def test_ndi_sdk_installed_before_build():
@@ -282,7 +284,8 @@ def test_ndi_sdk_installed_before_build():
 
 
 def test_build_jobs_check_output_plugins_after_build():
-    for job, root in (("windows", "--root _install "), ("macos", "--root _install/RV.app/Contents ")):
+    for job, root in (("windows", "--root _install "), ("macos", "--root _install/RV.app/Contents "),
+                      ("linux", "--root _install ")):
         steps = _steps(job)
         check = _step(job, "check_output_plugins.py")
         codecs = _step(job, "check_ffmpeg_codecs.py")
@@ -293,3 +296,65 @@ def test_build_jobs_check_output_plugins_after_build():
     assert mac["if"] == "steps.build.outcome == 'success'"
     assert '--max-minos "$MACOS_MIN_VERSION"' in mac["run"] and "--platform macos" in mac["run"]
     assert "--platform windows" in _step("windows", "check_output_plugins.py")["run"]
+    assert "--platform linux" in _step("linux", "check_output_plugins.py")["run"]
+
+
+def test_linux_job_matches_upstream_rocky9():
+    j = WF["jobs"]["linux"]
+    assert j["runs-on"] == "ubuntu-latest" and j["timeout-minutes"] == 360 and j["needs"] == "prepare"
+    assert j["container"]["image"] == "amd64/rockylinux:9"
+    assert j["container"]["env"]["PATH"] == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    assert "/opt/hostedtoolcache:/github/home/hostedtoolcache" in j["container"]["volumes"]
+    b = _build("linux")["with"]
+    assert (b["rocky-version"], b["build-type"], b["qt-version"], b["cmake-version"], b["python-version"],
+            b["vfx-platform"], b["extra_repo"]) == ("9", "Release", "6.5.3", "3.31.6", "3.11.8", "CY2025", "crb")
+
+
+def test_linux_applies_shared_then_linux_patches_before_build():
+    steps = _steps("linux")
+    run = _step("linux", "apply_patches.py")["run"]
+    assert run.index(".github/release/patches ") < run.index(".github/release/patches-linux")
+    git = _step("linux", "dnf install -y git")
+    assert steps.index(git) < steps.index(_step("linux", "apply_patches.py")) < steps.index(_build("linux"))
+
+
+def test_linux_sets_initial_cache_from_container_workspace():
+    # ${{ github.workspace }} is the runner's path, not the path inside the container.
+    s = _step("linux", "RV_CMAKE_INITIAL_CACHE=")
+    assert "RV_CMAKE_INITIAL_CACHE=$GITHUB_WORKSPACE/.github/release/release-options.cmake" in s["run"]
+    assert '>> "$GITHUB_ENV"' in s["run"]
+    assert _steps("linux").index(s) < _steps("linux").index(_build("linux"))
+
+
+def test_linux_installs_ndi_and_packages_after_checks():
+    steps = _steps("linux")
+    ndi = _step("linux", "install-ndi-sdk-linux.sh")
+    assert '"$RUNNER_TEMP/ndi-sdk"' in ndi["run"] and steps.index(ndi) < steps.index(_build("linux"))
+    pkg = _step("linux", "package_linux.py")
+    assert "--bundle-list .github/release/linux-bundled-libs.txt" in pkg["run"]
+    assert steps.index(_step("linux", "check_output_plugins.py")) < steps.index(pkg)
+    up = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert up["with"]["name"] == "pkg-linux-x86_64" and steps.index(pkg) < steps.index(up)
+
+
+def test_linux_smoke_runs_on_rocky_9_0_vault_without_epel():
+    j = WF["jobs"]["linux-smoke"]
+    assert set(j["needs"]) == {"prepare", "linux"} and j["container"]["image"] == "rockylinux/rockylinux:9.0"
+    text = str(j["steps"])
+    assert "dl.rockylinux.org/vault/rocky/9.0" in text
+    assert "epel" not in text.lower() and "crb" not in text.lower() and "powertools" not in text.lower()
+    dl = next(s for s in j["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+    assert dl["with"]["name"] == "pkg-linux-x86_64"
+    install = _step("linux-smoke", "linux-runtime-packages.txt")
+    smoke = _step("linux-smoke", "smoke_linux.py")
+    assert j["steps"].index(dl) < j["steps"].index(smoke) and j["steps"].index(install) < j["steps"].index(smoke)
+
+
+def test_publish_needs_linux_and_its_gate():
+    assert set(WF["jobs"]["publish"]["needs"]) == {"prepare", "windows", "macos", "linux", "linux-smoke"}
+
+
+def test_notes_list_linux_patches_and_packages():
+    notes = next(s for s in _steps("publish") if "release_meta.py notes" in s.get("run", ""))
+    assert "--patch-dir .github/release/patches .github/release/patches-linux" in notes["run"]
+    assert "--linux-packages-file .github/release/linux-runtime-packages.txt" in notes["run"]

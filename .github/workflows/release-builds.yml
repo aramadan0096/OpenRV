@@ -1,4 +1,5 @@
-# Studio release builds: Windows x86_64 zip + macOS arm64/x86_64 dmgs (macOS 11+).
+# Studio release builds: Windows x86_64 zip, macOS arm64/x86_64 dmgs (macOS 11+) and a Rocky 9
+# Linux x86_64 tarball.
 # Spec: docs/superpowers/specs/2026-12-10-release-builds-design.md
 # Operator guide: .github/release/README.md
 name: Studio Release Builds
@@ -348,9 +349,143 @@ jobs:
             exit 1
           fi
 
+  linux:
+    name: Linux x86_64 (Rocky 9)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    # Same container as upstream's Rocky 9 CI job (ci-linux.yml): build-linux frees disk space by
+    # deleting host tools through these volumes.
+    container:
+      image: amd64/rockylinux:9
+      # amd64/rockylinux:9 stopped setting PATH in its image config, so steps that add to GITHUB_PATH lost /usr/bin.
+      env:
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      volumes:
+        - /usr/local/lib/android:/github/home/android
+        - /usr/share/dotnet:/github/home/dotnet
+        - /opt/ghc:/github/home/ghc
+        - /usr/local/.ghcup:/github/home/.ghcup
+        - /usr/local/graalvm:/github/home/graalvm
+        - /usr/local/share/powershell:/github/home/powershell
+        - /usr/local/share/chromium:/github/home/chromium
+        - /usr/local/lib/node_modules:/github/home/node_modules
+        - /opt/hostedtoolcache:/github/home/hostedtoolcache
+        - /usr/local/share/boost:/github/home/boost
+        - /usr/share/swift:/github/home/swift
+        - /usr/share/miniconda:/github/home/miniconda
+        - /usr/local/share/vcpkg:/github/home/vcpkg
+        - /home/runner/.cargo:/github/home/.cargo
+        - /home/runner/.rustup:/github/home/.rustup
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git and tools
+        run: dnf install -y git python3 tar gzip findutils
+
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          submodules: recursive
+
+      - name: Point CMake at the release options
+        # Set here, not in env: ${{ github.workspace }} is the runner's path, not the container's.
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "RV_CMAKE_INITIAL_CACHE=$GITHUB_WORKSPACE/.github/release/release-options.cmake" >> "$GITHUB_ENV"
+
+      - name: Apply build-time patches
+        # Shared patches, then the Linux-only ones (kept out of patches/ and so out of the macOS cache key).
+        run: python3 .github/release/apply_patches.py .github/release/patches && python3 .github/release/apply_patches.py .github/release/patches-linux
+
+      - name: Fetch Blackmagic DeckLink SDK
+        # Skipped (with a notice) until the DECKLINK_SDK_URL secret exists; release builds fail without
+        # it. The secret is set only on this step, so it never reaches the build's environment.
+        env:
+          DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+          DECKLINK_SDK_VERSION: ${{ vars.DECKLINK_SDK_VERSION }}
+          DECKLINK_SDK_SHA256: ${{ vars.DECKLINK_SDK_SHA256 }}
+          RELEASE_BUILD: ${{ needs.prepare.outputs.publish }}
+        run: bash .github/release/fetch-decklink-sdk.sh "$RUNNER_TEMP/decklink-sdk"
+
+      - name: Install NDI SDK
+        run: bash .github/release/install-ndi-sdk-linux.sh "$RUNNER_TEMP/ndi-sdk"
+
+      - name: Build OpenRV
+        uses: ./.github/actions/build-linux
+        with:
+          rocky-version: "9"
+          build-type: Release
+          qt-version: "6.5.3"
+          cmake-version: "3.31.6"
+          python-version: "3.11.8"
+          vfx-platform: CY2025
+          extra_repo: crb
+
+      - name: Check FFmpeg codecs
+        # FFmpeg drops a codec silently when something it needs is off; fail loudly instead.
+        run: python3 .github/release/check_ffmpeg_codecs.py --build-dir _build
+
+      - name: Check output plugins
+        # Upstream skips a plugin with only a warning when its SDK is missing; fail loudly instead.
+        run: python3 .github/release/check_output_plugins.py --root _install --platform linux ${RV_DECKLINK_SDK_ZIP:+--require-decklink}
+
+      - name: Package tarball
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: >-
+          python3 .github/release/package_linux.py --install-dir _install --version "$VERSION" --out dist
+          --bundle-list .github/release/linux-bundled-libs.txt
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-linux-x86_64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  linux-smoke:
+    name: Linux run check (Rocky 9.0, no EPEL)
+    needs: [prepare, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The oldest Rocky 9 with only the standard repos: passing here means the package runs on any 9.x
+    # whose IT installs linux-runtime-packages.txt. Git is not installed, to keep the machine bare.
+    container:
+      image: rockylinux/rockylinux:9.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Pin repos to the Rocky 9.0 vault
+        run: |
+          # shellcheck disable=SC2016  # $contentdir and $releasever are dnf variables, not shell ones
+          sed -i -e 's/^mirrorlist=/#mirrorlist=/' \
+            -e 's|^#\?baseurl=http://dl.rockylinux.org/\$contentdir/\$releasever/|baseurl=https://dl.rockylinux.org/vault/rocky/9.0/|' \
+            /etc/yum.repos.d/rocky*.repo
+          dnf repolist
+
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pkg-linux-x86_64
+          path: dist
+
+      - name: Install the documented runtime packages
+        run: |
+          mapfile -t pkgs < <(sed 's/#.*//' .github/release/linux-runtime-packages.txt | xargs -n1)
+          dnf install -y python3 "${pkgs[@]}"
+
+      - name: Check the package runs
+        run: python3 .github/release/smoke_linux.py --tarball dist/*.tar.gz --work "$RUNNER_TEMP/smoke"
+
   publish:
     name: Publish GitHub Release
-    needs: [prepare, windows, macos]
+    needs: [prepare, windows, macos, linux, linux-smoke]
     # A studio-v* tag push, or Run workflow with Publish release ticked on the default branch (see prepare).
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -378,7 +513,8 @@ jobs:
           python3 .github/release/release_meta.py notes
           --version "$VERSION" --upstream-version "$UPSTREAM_VERSION"
           --upstream-branch "$UPSTREAM_BRANCH" --sha "$GITHUB_SHA"
-          --patch-dir .github/release/patches --out notes.md
+          --patch-dir .github/release/patches .github/release/patches-linux --out notes.md
+          --linux-packages-file .github/release/linux-runtime-packages.txt
           --bigsur-floor "$BIGSUR_FLOOR" --macos-min "$MACOS_MIN_VERSION"
 
       - name: Check the tag is free or already on this commit
