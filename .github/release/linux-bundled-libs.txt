@@ -2,3 +2,7 @@
 # only outside BaseOS and AppStream (EPEL, CRB). package_linux.py copies them from the build
 # container's /usr/lib64. Never list graphics driver, display or C runtime libraries.
 # Filled from the linux-smoke run gate's "not found" list (see README › Linux).
+# rvio_sw (software-rendered rvio); Rocky 9 has OSMesa only in CRB (mesa-compat-libOSMesa).
+libOSMesa.so.8
+# Qt 6.5's xcb platform plugin; Rocky 9.0 has xcb-util-cursor only in EPEL.
+libxcb-cursor.so.0

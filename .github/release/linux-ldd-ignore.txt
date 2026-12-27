@@ -1,0 +1,35 @@
+# Files in the Linux package that may stay unloadable on a machine with only
+# linux-runtime-packages.txt installed. Each line is `<glob of the needing file> <soname>...`. The glob
+# matches a path relative to the package's top folder; `*` also crosses `/`. smoke_linux.py prints
+# these as warnings; any other missing soname fails the run gate. Keep each line to one optional file
+# family and the sonames that file family needs, and say why it is optional.
+
+# Qt's GTK3 theme plugin: Qt falls back to its own style without it (GNOME desktops have GTK3 anyway).
+*/platformthemes/libqgtk3.so libgtk-3.so.0 libgdk-3.so.0 libatk-1.0.so.0 libcairo.so.2 libcairo-gobject.so.2 libpango-1.0.so.0 libpangocairo-1.0.so.0 libgdk_pixbuf-2.0.so.0
+
+# Qt Multimedia's GStreamer backend: RV plays media through its own readers, not Qt Multimedia.
+*/multimedia/libgstreamermediaplugin.so libgstreamer-1.0.so.0 libgstbase-1.0.so.0 libgstapp-1.0.so.0 libgstaudio-1.0.so.0 libgstvideo-1.0.so.0 libgstpbutils-1.0.so.0 libgstallocators-1.0.so.0 libgstgl-1.0.so.0
+
+# Qt SQL drivers for client databases RV never opens (the macOS package drops them outright).
+*/sqldrivers/* libmysqlclient.so.21 libodbc.so.2 libpq.so.5
+
+# Qt printing through CUPS: RV doesn't print.
+*/printsupport/* libcups.so.2
+
+# Qt text-to-speech through speech-dispatcher: RV doesn't speak.
+*/texttospeech/* libspeechd.so.2
+
+# Qt's Wayland platform and compositor: without libwayland, Qt starts RV on xcb (X11/XWayland).
+*[Ww]ayland* libwayland-client.so.0 libwayland-cursor.so.0 libwayland-egl.so.1 libwayland-server.so.0
+
+# Qt NFC (smart-card readers through pcsc-lite) and its PySide6 module: RV doesn't use NFC.
+*Nfc* libpcsclite.so.1
+
+# Qt Bluetooth's SDP scanner helper: RV doesn't use Bluetooth.
+libexec/sdpscanner libbluetooth.so.3
+
+# Python's tkinter: RV's Python uses PySide6 for UI, not Tk.
+*/_tkinter.* libtcl8.6.so libtk8.6.so
+
+# NDI's file-recording library comes with the SDK and needs NDI Advanced; RV's NDI plugin uses libndi only.
+lib/libndifile.so* libndi_advanced.so.6

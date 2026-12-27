@@ -358,3 +358,48 @@ def test_notes_list_linux_patches_and_packages():
     notes = next(s for s in _steps("publish") if "release_meta.py notes" in s.get("run", ""))
     assert "--patch-dir .github/release/patches .github/release/patches-linux" in notes["run"]
     assert "--linux-packages-file .github/release/linux-runtime-packages.txt" in notes["run"]
+
+
+def _run_with_stub_dnf(tmp_path, script, files):
+    """Runs a step's script in a scratch checkout with dnf stubbed out; returns the dnf calls."""
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    stub = 'dnf() { echo "dnf $*" >> dnf-calls.txt; }\n'
+    res = subprocess.run([shutil.which("bash"), "-e", "-o", "pipefail", "-c", stub + script], cwd=tmp_path,
+                         capture_output=True, text=True)
+    calls = tmp_path / "dnf-calls.txt"
+    return res, calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+def test_smoke_install_step_reads_the_list_without_findutils(tmp_path):
+    # Rocky 9.0's image has no findutils, so xargs is missing; the list must parse with bash and sed.
+    run = _step("linux-smoke", "linux-runtime-packages.txt")["run"]
+    assert "xargs" not in run
+    lst = (ROOT / ".github/release/linux-runtime-packages.txt").read_text(encoding="utf-8")
+    res, calls = _run_with_stub_dnf(tmp_path, run, {".github/release/linux-runtime-packages.txt": lst})
+    assert res.returncode == 0, res.stdout + res.stderr
+    from package_linux import read_list
+    assert calls == ["dnf install -y python3 " + " ".join(read_list(ROOT / ".github/release/linux-runtime-packages.txt"))]
+
+
+def test_smoke_install_step_fails_on_an_empty_list(tmp_path):
+    run = _step("linux-smoke", "linux-runtime-packages.txt")["run"]
+    res, calls = _run_with_stub_dnf(tmp_path, run, {".github/release/linux-runtime-packages.txt": "# none\n"})
+    assert res.returncode != 0 and "::error::" in res.stdout and calls == []
+
+
+def test_linux_installs_bundled_libraries_by_soname_before_build(tmp_path):
+    # Fails in minutes, not after the 1.5 h build, if no Rocky 9 (EPEL/CRB) package provides one.
+    s = _step("linux", "linux-bundled-libs.txt")
+    assert _steps("linux").index(s) < _steps("linux").index(_build("linux"))
+    lst = "# comment\nlibOSMesa.so.8\n\nlibxcb-cursor.so.0  # trailing\n"
+    res, calls = _run_with_stub_dnf(tmp_path, s["run"], {".github/release/linux-bundled-libs.txt": lst})
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "dnf config-manager --set-enabled crb" in calls
+    assert calls[-1] == "dnf install -y libOSMesa.so.8()(64bit) libxcb-cursor.so.0()(64bit)"
+    assert calls.index("dnf config-manager --set-enabled crb") < len(calls) - 1
+
+
+def test_linux_smoke_passes_the_ignore_list():
+    assert "--ignore-list .github/release/linux-ldd-ignore.txt" in _step("linux-smoke", "smoke_linux.py")["run"]

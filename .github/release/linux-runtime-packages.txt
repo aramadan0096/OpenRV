@@ -6,7 +6,9 @@ mesa-libGL
 mesa-libGLU
 mesa-libEGL
 libglvnd-glx
+libglvnd-opengl
 libX11
+libX11-xcb
 libXext
 libXrender
 libXi
@@ -29,3 +31,8 @@ alsa-lib
 pulseaudio-libs
 nss
 libatomic
+dbus-libs
+libaio
+libicu
+openjpeg2
+avahi-libs

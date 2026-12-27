@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from package_linux import bundle_libs, main, make_tarball, read_list
+from package_linux import _never_bundle, bundle_libs, main, make_tarball, read_list
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="needs symlinks and exec bits; prepare runs this on Linux")
 
@@ -90,3 +90,10 @@ def test_cli_refused_lib_exits_1(tmp_path, capsys):
     rc = main(["--install-dir", str(inst), "--version", "v", "--out", str(tmp_path / "d"),
                "--bundle-list", str(lst), "--search-dir", str(tmp_path)])
     assert rc == 1 and "::error::" in capsys.readouterr().out
+
+
+def test_real_bundle_list_carries_osmesa_and_xcb_cursor_and_nothing_refused():
+    # Rocky 9.0 ships neither in BaseOS/AppStream (OSMesa is CRB, xcb-util-cursor is EPEL).
+    names = read_list(Path(__file__).resolve().parents[3] / ".github/release/linux-bundled-libs.txt")
+    assert {"libOSMesa.so.8", "libxcb-cursor.so.0"} <= set(names)
+    assert not [n for n in names if _never_bundle(n)]

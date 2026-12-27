@@ -110,18 +110,26 @@ takes about 1.5–2 h, in parallel with the Macs.
 
 The `linux-smoke` job is the run gate. It unpacks the tarball on a bare **Rocky Linux 9.0** (repos
 pinned to the 9.0 vault, no EPEL or CRB), installs `linux-runtime-packages.txt`, and fails if `ldd`
-finds a missing library or `bin/rv -version` can't start headless. Passing on 9.0 means the package
-runs on every 9.x. Two lists decide what artists' machines need:
+finds a missing library or a too-new symbol version (`GLIBC_x not found`), or if `bin/rv -version`
+can't start headless. A library the package itself ships (PySide6's `libshiboken6`) counts as found.
+Passing on 9.0 means the package runs on every 9.x. Three lists decide what artists' machines need:
 
 - `linux-runtime-packages.txt`: packages from Rocky 9 BaseOS/AppStream that the machine installs.
   The release notes print them as one `dnf install` line.
 - `linux-bundled-libs.txt`: libraries the package carries in `lib/` because Rocky 9 ships them only
-  in EPEL or CRB, which managed RHEL machines often can't enable. `package_linux.py` refuses
-  graphics driver, display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
+  in EPEL or CRB, which managed RHEL machines often can't enable (OSMesa for `rvio_sw`,
+  `libxcb-cursor` for Qt's X11 plugin). The `linux` job installs them by soname before the build,
+  so a name no package provides fails in minutes. `package_linux.py` refuses graphics driver,
+  display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
+- `linux-ldd-ignore.txt`: optional files that may stay unloadable, each with the sonames it may miss
+  and why: Qt plugins RV never loads (GTK3 theme, GStreamer, SQL drivers, printing, speech,
+  Wayland, NFC), Python's tkinter and NDI's file-recording library. The gate prints these as
+  warnings.
 
 When the gate reports `libfoo.so.N not found`, run `dnf provides '*/libfoo.so.N'` on Rocky 9.0:
 if BaseOS or AppStream provides it, add that package to the runtime list; otherwise add the soname
-to the bundled list. Neither list is in the macOS cache key.
+to the bundled list. Add an ignore line only for a file RV never loads. None of these lists is in
+the macOS cache key.
 
 ## Moving to a new upstream release line
 
