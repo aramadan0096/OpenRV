@@ -19,6 +19,8 @@ libXdamage
 libXtst
 libXxf86vm
 libxkbcommon
+libwayland-cursor
+libwayland-egl
 libxkbcommon-x11
 libxkbfile
 xcb-util-wm

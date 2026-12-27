@@ -92,8 +92,9 @@ def test_cli_refused_lib_exits_1(tmp_path, capsys):
     assert rc == 1 and "::error::" in capsys.readouterr().out
 
 
-def test_real_bundle_list_carries_osmesa_and_xcb_cursor_and_nothing_refused():
-    # Rocky 9.0 ships neither in BaseOS/AppStream (OSMesa is CRB, xcb-util-cursor is EPEL).
+def test_real_bundle_list_carries_osmesa_with_its_llvm_and_xcb_cursor_and_nothing_refused():
+    # Rocky 9.0 ships none in BaseOS/AppStream; OSMesa from the build image needs that image's LLVM.
     names = read_list(Path(__file__).resolve().parents[3] / ".github/release/linux-bundled-libs.txt")
     assert {"libOSMesa.so.8", "libxcb-cursor.so.0"} <= set(names)
+    assert [n for n in names if n.startswith("libLLVM.so.")]
     assert not [n for n in names if _never_bundle(n)]

@@ -116,15 +116,14 @@ Passing on 9.0 means the package runs on every 9.x. Three lists decide what arti
 
 - `linux-runtime-packages.txt`: packages from Rocky 9 BaseOS/AppStream that the machine installs.
   The release notes print them as one `dnf install` line.
-- `linux-bundled-libs.txt`: libraries the package carries in `lib/` because Rocky 9 ships them only
-  in EPEL or CRB, which managed RHEL machines often can't enable (OSMesa for `rvio_sw`,
-  `libxcb-cursor` for Qt's X11 plugin). The `linux` job installs them by soname before the build,
-  so a name no package provides fails in minutes. `package_linux.py` refuses graphics driver,
-  display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
+- `linux-bundled-libs.txt`: libraries the package carries in `lib/` because Rocky 9.0 has them only
+  in EPEL or CRB, which managed RHEL machines often can't enable: OSMesa and the LLVM it needs (for
+  `rvio_sw`), and `libxcb-cursor` (for Qt's X11 plugin). The `linux` job installs them by soname
+  before the build, so a name no package provides fails in minutes. `package_linux.py` refuses
+  graphics driver, display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
 - `linux-ldd-ignore.txt`: optional files that may stay unloadable, each with the sonames it may miss
-  and why: Qt plugins RV never loads (GTK3 theme, GStreamer, SQL drivers, printing, speech,
-  Wayland, NFC), Python's tkinter and NDI's file-recording library. The gate prints these as
-  warnings.
+  and why: Qt plugins RV never loads (GTK3 theme, GStreamer, SQL drivers, printing, speech, NFC),
+  Python's tkinter and NDI's file-recording library. The gate prints these as warnings.
 
 When the gate reports `libfoo.so.N not found`, run `dnf provides '*/libfoo.so.N'` on Rocky 9.0:
 if BaseOS or AppStream provides it, add that package to the runtime list; otherwise add the soname

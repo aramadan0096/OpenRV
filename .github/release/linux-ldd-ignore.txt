@@ -19,9 +19,6 @@
 # Qt text-to-speech through speech-dispatcher: RV doesn't speak.
 */texttospeech/* libspeechd.so.2
 
-# Qt's Wayland platform and compositor: without libwayland, Qt starts RV on xcb (X11/XWayland).
-*[Ww]ayland* libwayland-client.so.0 libwayland-cursor.so.0 libwayland-egl.so.1 libwayland-server.so.0
-
 # Qt NFC (smart-card readers through pcsc-lite) and its PySide6 module: RV doesn't use NFC.
 *Nfc* libpcsclite.so.1
 

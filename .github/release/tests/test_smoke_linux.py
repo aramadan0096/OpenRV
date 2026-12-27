@@ -83,6 +83,11 @@ def test_real_ignore_list_never_covers_what_rv_needs():
     core = ["bin/rv.bin", "bin/rvio.bin", "lib/libQt6XcbQpa.so.6.5.3", "lib/libQt6Gui.so.6.5.3",
             "plugins/Qt/platforms/libqxcb.so", "plugins/Qt/xcbglintegrations/libqxcb-glx-integration.so",
             "plugins/Output/NDI.so", "plugins/Output/BlackMagicDevices.so", "lib/libndi.so.6",
-            "lib/python3.11/site-packages/PySide6/QtWidgets.abi3.so"]
+            "lib/python3.11/site-packages/PySide6/QtWidgets.abi3.so",
+            # Rocky 9's default GNOME session is Wayland, so Qt's Wayland platform is not optional.
+            "lib/libQt6WaylandClient.so.6.5.3", "lib/libQt6WlShellIntegration.so.6.5.3",
+            "plugins/Qt/platforms/libqwayland-egl.so",
+            # The only user of the bundled OSMesa and LLVM.
+            "bin/rvio_sw.bin"]
     for glob, _ in ignores:
         assert not [p for p in core if fnmatch.fnmatchcase(p, glob)], glob
