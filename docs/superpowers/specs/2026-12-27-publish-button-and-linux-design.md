@@ -136,9 +136,13 @@ build-time patch. Copying the action's ~250 lines into the workflow would drift 
 - **Package:** `OpenRV-<version>-linux-rocky9-x86_64.tar.gz`, one top folder `OpenRV-<version>/` like the Windows zip,
   keeping symlinks and executable bits.
 - **Bundled system libraries** (studio's choice): any library RV needs that Rocky 9 ships only outside BaseOS and
-  AppStream (EPEL, CRB; OSMesa is the known case) is copied into the package's `lib/`, where RV's own libraries
-  already resolve. Libraries that belong to the machine's graphics driver or display (`libGL`, `libEGL`, `libX11`,
-  `libxcb`, ...) and glibc are never bundled.
+  AppStream (EPEL, CRB) is copied into the package's `lib/`, where RV's own libraries already resolve; `libxcb-cursor`
+  (Qt's X11 plugin) is the case found. Libraries that belong to the machine's graphics driver or display (`libGL`,
+  `libEGL`, `libX11`, `libxcb`, ...) and glibc are never bundled.
+  *Amended during the build:* OSMesa was first named here as the known case. The run gate showed a bundled OSMesa
+  (from the build image's Mesa 25, with its LLVM) crashes `rvio_sw` on Rocky 9.0, whose own Mesa 22 OSMesa works.
+  OSMesa must match the machine's Mesa, so it joins the never-bundled list; `rvio_sw` is optional, and the release
+  notes say which package provides OSMesa on each 9.x.
 - **Run gate**, job `linux-smoke`: a fresh **Rocky Linux 9.0** container (studio's choice: the oldest 9 release, so a
   pass covers every 9.x), with its repos pinned to the 9.0 vault so `dnf` doesn't pull newer libraries, and with
   EPEL and CRB off. It downloads `pkg-linux-x86_64`, installs the runtime package list the README documents (BaseOS

@@ -67,7 +67,7 @@ def _git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
-@pytest.mark.parametrize("case", ["absent", "same", "other"])
+@pytest.mark.parametrize("case", ["absent", "same", "other", "unreachable"])
 def test_tag_guard_script(tmp_path, case):
     """Runs the guard against a scratch origin: a tag on another commit must stop the release."""
     origin, work = tmp_path / "origin", tmp_path / "work"
@@ -86,11 +86,13 @@ def test_tag_guard_script(tmp_path, case):
         _git(work, "push", "-q", "origin", "refs/tags/studio-v4.1.0-2")
         _git(work, "tag", "-d", "studio-v4.1.0-2")
     _git(work, "checkout", "-q", built)
+    if case == "unreachable":  # a network or auth failure must not read as "tag is free"
+        _git(work, "remote", "set-url", "origin", (tmp_path / "gone").as_uri())
     env = {**os.environ, "TAG": "studio-v4.1.0-2", "GITHUB_SHA": built}
-    res = subprocess.run([shutil.which("bash"), "-e", "-c", _tag_guard()["run"]], cwd=work, env=env,
-                         capture_output=True, text=True)
-    assert (res.returncode != 0) == (case == "other"), res.stdout + res.stderr
-    if case == "other":
+    res = subprocess.run([shutil.which("bash"), "-e", "-o", "pipefail", "-c", _tag_guard()["run"]], cwd=work,
+                         env=env, capture_output=True, text=True)
+    assert (res.returncode != 0) == (case in ("other", "unreachable")), res.stdout + res.stderr
+    if case in ("other", "unreachable"):
         assert "::error::" in res.stdout
 
 
@@ -403,3 +405,20 @@ def test_linux_installs_bundled_libraries_by_soname_before_build(tmp_path):
 
 def test_linux_smoke_passes_the_ignore_list():
     assert "--ignore-list .github/release/linux-ldd-ignore.txt" in _step("linux-smoke", "smoke_linux.py")["run"]
+
+
+@pytest.mark.parametrize("job", ["prepare", "publish"])
+def test_tag_jobs_run_bash_with_pipefail(job):
+    # Without shell: bash a job runs `bash -e` (no pipefail): a failed `git ls-remote | sed > tags`
+    # left an empty tag list and planned build number 1.
+    assert WF["jobs"][job]["defaults"]["run"]["shell"] == "bash"
+
+
+def test_tag_listing_fails_when_origin_is_unreachable(tmp_path):
+    work = tmp_path / "work"
+    _git(tmp_path, "init", "-q", str(work))
+    _git(work, "remote", "add", "origin", (tmp_path / "gone").as_uri())
+    run = _step("prepare", "git ls-remote --tags")["run"]
+    res = subprocess.run([shutil.which("bash"), "-e", "-o", "pipefail", "-c", run], cwd=work,
+                         env={**os.environ, "RUNNER_TEMP": str(tmp_path)}, capture_output=True, text=True)
+    assert res.returncode != 0

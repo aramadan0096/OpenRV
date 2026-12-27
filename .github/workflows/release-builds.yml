@@ -39,6 +39,10 @@ jobs:
   prepare:
     name: Prepare (tests, lint, version)
     runs-on: ubuntu-latest
+    # bash -eo pipefail, not the default bash -e: a failed pipe must fail its step (tag listing, notes).
+    defaults:
+      run:
+        shell: bash
     outputs:
       version: ${{ steps.meta.outputs.version }}
       upstream_version: ${{ steps.meta.outputs.upstream_version }}
@@ -501,6 +505,10 @@ jobs:
     # A studio-v* tag push, or Run workflow with Publish release ticked on the default branch (see prepare).
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    # bash -eo pipefail, not the default bash -e: a failed pipe must fail its step (tag listing, notes).
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write
     env:
@@ -533,14 +541,20 @@ jobs:
         # Guards against a tag pushed by hand while this run was building.
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+        # ls-remote --exit-code: 0 tag exists, 2 tag absent, anything else (network, auth) is an error.
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
             git fetch --quiet --force origin "+refs/tags/$TAG:refs/tags/$TAG"
             target=$(git rev-parse "$TAG^{commit}")
             if [ "$target" != "$GITHUB_SHA" ]; then
               echo "::error::Tag $TAG already exists on another commit ($target), not the one built ($GITHUB_SHA)"
               exit 1
             fi
+          elif [ "$rc" -ne 2 ]; then
+            echo "::error::Could not check whether tag $TAG exists on origin (git ls-remote exit $rc)"
+            exit 1
           fi
 
       - name: Create or update the release

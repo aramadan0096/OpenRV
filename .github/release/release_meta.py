@@ -114,6 +114,10 @@ More info › Run anyway.
 **Linux:** for Rocky, Alma or RHEL 9 (x86_64). Extract the `linux-rocky9-x86_64.tar.gz`
 anywhere and run `bin/rv`.{linux_deps}
 
+On Linux render nodes, `rvio` needs an X display (Xvfb works) and a GL driver. `rvio_sw`, the
+software-GL `rvio`, needs the machine's own OSMesa: `mesa-compat-libOSMesa` (AppStream on current
+9.x) or `mesa-libOSMesa` (CRB on older 9.x).
+
 Verify downloads against `SHA256SUMS.txt`.
 
 ## Video output

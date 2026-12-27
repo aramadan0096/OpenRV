@@ -203,3 +203,12 @@ def test_cli_notes_reads_linux_packages_and_several_patch_dirs(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert rc == 0 and "dnf install tcsh mesa-libGL" in text
     assert "0001-a.patch" in text and "0001-build-linux.patch" in text
+
+
+def test_notes_say_what_rvio_and_rvio_sw_need_on_linux():
+    # The package leaves OSMesa to the machine (a bundled newer Mesa crashed on 9.0), so render-node
+    # admins must learn it from the notes, not the operator README.
+    n = render_notes("v4.1.0-1", "4.1.0", "RB-4.1.X-VFX2025", "abc1234", [], macos_min="11.0", linux_packages=["tcsh"])
+    linux = n[n.index("**Linux:**"):n.index("## Video output")]
+    assert "`rvio`" in linux and "X display" in linux
+    assert "`rvio_sw`" in linux and "mesa-compat-libOSMesa" in linux and "mesa-libOSMesa" in linux
