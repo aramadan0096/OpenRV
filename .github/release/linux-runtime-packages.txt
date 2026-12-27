@@ -38,4 +38,3 @@ libaio
 libicu
 openjpeg2
 avahi-libs
-libedit

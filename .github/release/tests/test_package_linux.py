@@ -34,19 +34,23 @@ def test_tarball_keeps_symlinks_and_modes(tmp_path):
 def test_bundle_copies_resolved_file_under_soname(tmp_path):
     search = tmp_path / "usr-lib64"
     search.mkdir()
-    (search / "libOSMesa.so.8.0.0").write_text("data")
-    os.symlink("libOSMesa.so.8.0.0", search / "libOSMesa.so.8")
+    (search / "libxcb-cursor.so.0.0.0").write_text("data")
+    os.symlink("libxcb-cursor.so.0.0.0", search / "libxcb-cursor.so.0")
     inst = tmp_path / "_install"
-    assert bundle_libs(inst, ["libOSMesa.so.8"], [search]) == ["libOSMesa.so.8"]
-    copied = inst / "lib/libOSMesa.so.8"
+    assert bundle_libs(inst, ["libxcb-cursor.so.0"], [search]) == ["libxcb-cursor.so.0"]
+    copied = inst / "lib/libxcb-cursor.so.0"
     assert copied.is_file() and not copied.is_symlink() and copied.read_text() == "data"
 
 
 @pytest.mark.parametrize("name", ["libGL.so.1", "libEGL.so.1", "libX11.so.6", "libxcb.so.1", "libc.so.6",
-                                  "ld-linux-x86-64.so.2", "libGLX_mesa.so.0", "libdrm.so.2"])
+                                  "ld-linux-x86-64.so.2", "libGLX_mesa.so.0", "libdrm.so.2",
+                                  # Mesa's OSMesa and its LLVM must match the machine's Mesa: a copy from
+                                  # the build image's newer Mesa crashed rvio_sw on Rocky 9.0.
+                                  "libOSMesa.so.8", "libLLVM.so.22.1", "libLLVM-17.so"])
 def test_bundle_refuses_driver_libs(tmp_path, name):
-    with pytest.raises(ValueError, match=name.replace(".", r"\.")):
-        bundle_libs(tmp_path, [name], [tmp_path])
+    (tmp_path / name).write_bytes(b"x")  # present, so only the refusal can raise
+    with pytest.raises(ValueError, match="Never bundle.*" + name.replace(".", r"\.")):
+        bundle_libs(tmp_path / "install", [name], [tmp_path])
 
 
 def test_bundle_allows_xcb_util_libs(tmp_path):
@@ -71,15 +75,15 @@ def test_cli_bundles_then_packs(tmp_path, capsys):
     (inst / "bin/rv").write_text("x")
     search = tmp_path / "sys"
     search.mkdir()
-    (search / "libOSMesa.so.8").write_text("x")
+    (search / "libxcb-cursor.so.0").write_text("x")
     lst = tmp_path / "bundle.txt"
-    lst.write_text("# bundled\nlibOSMesa.so.8\n")
+    lst.write_text("# bundled\nlibxcb-cursor.so.0\n")
     rc = main(["--install-dir", str(inst), "--version", "v4.1.0-1", "--out", str(tmp_path / "dist"),
                "--bundle-list", str(lst), "--search-dir", str(search)])
     assert rc == 0
     with tarfile.open(tmp_path / "dist/OpenRV-v4.1.0-1-linux-rocky9-x86_64.tar.gz") as tf:
-        assert "OpenRV-v4.1.0-1/lib/libOSMesa.so.8" in tf.getnames()
-    assert "Bundled libOSMesa.so.8" in capsys.readouterr().out
+        assert "OpenRV-v4.1.0-1/lib/libxcb-cursor.so.0" in tf.getnames()
+    assert "Bundled libxcb-cursor.so.0" in capsys.readouterr().out
 
 
 def test_cli_refused_lib_exits_1(tmp_path, capsys):
@@ -92,9 +96,9 @@ def test_cli_refused_lib_exits_1(tmp_path, capsys):
     assert rc == 1 and "::error::" in capsys.readouterr().out
 
 
-def test_real_bundle_list_carries_osmesa_with_its_llvm_and_xcb_cursor_and_nothing_refused():
-    # Rocky 9.0 ships none in BaseOS/AppStream; OSMesa from the build image needs that image's LLVM.
+def test_real_bundle_list_carries_xcb_cursor_and_nothing_refused():
+    # Rocky 9.0 has xcb-util-cursor only in EPEL.
     names = read_list(Path(__file__).resolve().parents[3] / ".github/release/linux-bundled-libs.txt")
-    assert {"libOSMesa.so.8", "libxcb-cursor.so.0"} <= set(names)
-    assert [n for n in names if n.startswith("libLLVM.so.")]
+    assert "libxcb-cursor.so.0" in names
+    assert not [n for n in names if _never_bundle(n)]
     assert not [n for n in names if _never_bundle(n)]

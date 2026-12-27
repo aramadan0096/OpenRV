@@ -18,8 +18,10 @@ from pathlib import Path
 NEVER_BUNDLE = {
     "libc", "libm", "libdl", "libpthread", "librt",
     "libGL", "libGLX", "libGLdispatch", "libEGL", "libX11", "libxcb", "libdrm", "libgbm",
+    # Must match the machine's Mesa: the build image's newer OSMesa crashed rvio_sw on Rocky 9.0.
+    "libOSMesa",
 }
-NEVER_BUNDLE_PREFIXES = ("ld-linux", "libGLX_", "libEGL_")
+NEVER_BUNDLE_PREFIXES = ("ld-linux", "libGLX_", "libEGL_", "libLLVM")
 
 
 def read_list(path: Path) -> list[str]:

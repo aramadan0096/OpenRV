@@ -30,3 +30,8 @@ libexec/sdpscanner libbluetooth.so.3
 
 # NDI's file-recording library comes with the SDK and needs NDI Advanced; RV's NDI plugin uses libndi only.
 lib/libndifile.so* libndi_advanced.so.6
+
+# rvio_sw, the software-GL rvio for render nodes without a GPU, uses the machine's own OSMesa, which
+# must match the machine's Mesa: mesa-compat-libOSMesa (AppStream on current 9.x) or mesa-libOSMesa
+# (CRB on older 9.x). A bundled copy from the build image's newer Mesa crashed on Rocky 9.0.
+bin/rvio_sw.bin libOSMesa.so.8

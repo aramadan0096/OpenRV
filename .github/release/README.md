@@ -117,13 +117,19 @@ Passing on 9.0 means the package runs on every 9.x. Three lists decide what arti
 - `linux-runtime-packages.txt`: packages from Rocky 9 BaseOS/AppStream that the machine installs.
   The release notes print them as one `dnf install` line.
 - `linux-bundled-libs.txt`: libraries the package carries in `lib/` because Rocky 9.0 has them only
-  in EPEL or CRB, which managed RHEL machines often can't enable: OSMesa and the LLVM it needs (for
-  `rvio_sw`), and `libxcb-cursor` (for Qt's X11 plugin). The `linux` job installs them by soname
-  before the build, so a name no package provides fails in minutes. `package_linux.py` refuses
-  graphics driver, display and C runtime libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, glibc...).
+  in EPEL or CRB, which managed RHEL machines often can't enable: `libxcb-cursor` (for Qt's X11
+  plugin). The `linux` job installs them by soname before the build, so a name no package provides
+  fails in minutes. `package_linux.py` refuses graphics driver, display, Mesa and C runtime
+  libraries (`libGL`, `libEGL`, `libX11`, `libxcb`, `libOSMesa`, `libLLVM`, glibc...).
 - `linux-ldd-ignore.txt`: optional files that may stay unloadable, each with the sonames it may miss
   and why: Qt plugins RV never loads (GTK3 theme, GStreamer, SQL drivers, printing, speech, NFC),
-  Python's tkinter and NDI's file-recording library. The gate prints these as warnings.
+  Python's tkinter, NDI's file-recording library, and `rvio_sw`'s OSMesa. The gate prints these as
+  warnings.
+
+`rvio` needs an X display (Xvfb on a render node) and a GL driver; with only Qt's offscreen
+platform it crashes creating its GL context. `rvio_sw`, the software-GL `rvio`, needs the
+machine's own OSMesa, matched to its Mesa: `mesa-compat-libOSMesa` (AppStream on current 9.x) or
+`mesa-libOSMesa` (CRB on older 9.x). The build image's newer OSMesa, bundled, crashed on 9.0.
 
 When the gate reports `libfoo.so.N not found`, run `dnf provides '*/libfoo.so.N'` on Rocky 9.0:
 if BaseOS or AppStream provides it, add that package to the runtime list; otherwise add the soname

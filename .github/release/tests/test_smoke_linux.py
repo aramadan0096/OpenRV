@@ -86,8 +86,15 @@ def test_real_ignore_list_never_covers_what_rv_needs():
             "lib/python3.11/site-packages/PySide6/QtWidgets.abi3.so",
             # Rocky 9's default GNOME session is Wayland, so Qt's Wayland platform is not optional.
             "lib/libQt6WaylandClient.so.6.5.3", "lib/libQt6WlShellIntegration.so.6.5.3",
-            "plugins/Qt/platforms/libqwayland-egl.so",
-            # The only user of the bundled OSMesa and LLVM.
-            "bin/rvio_sw.bin"]
+            "plugins/Qt/platforms/libqwayland-egl.so"]
     for glob, _ in ignores:
         assert not [p for p in core if fnmatch.fnmatchcase(p, glob)], glob
+
+
+def test_real_ignore_list_lets_only_rvio_sw_miss_osmesa():
+    # rvio_sw uses the machine's own OSMesa (matched to its Mesa); nothing else may miss it.
+    ignores = read_ignores(ROOT / ".github/release/linux-ldd-ignore.txt")
+    missing = {"libOSMesa.so.8": ["bin/rvio_sw.bin", "bin/rvio.bin"], "libGL.so.1": ["bin/rvio_sw.bin"]}
+    errors, warnings = classify(missing, set(), ignores)
+    assert warnings == {"libOSMesa.so.8": ["bin/rvio_sw.bin"]}
+    assert errors == {"libOSMesa.so.8": ["bin/rvio.bin"], "libGL.so.1": ["bin/rvio_sw.bin"]}
